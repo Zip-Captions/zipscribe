@@ -85,8 +85,19 @@ interface Guards {
 function attachGuards(page: Page): Guards {
   const guards: Guards = { offOrigin: [], csp: [] }
   page.on('request', (request) => {
-    const host = new URL(request.url()).hostname
-    if (host !== '127.0.0.1' && host !== 'localhost') guards.offOrigin.push(request.url())
+    const url = request.url()
+    // Same-origin object URLs never reach the network — the repo's own
+    // network-audit doctrine exempts them verbatim (e2e/pwa/helpers/
+    // pwa-harness.ts, e2e/style/offline-fonts.spec.ts): `new URL('blob:…')
+    // .hostname` is '' (the origin rides INSIDE the scheme part), so the
+    // bare hostname test would misreport the <video src=blob:> preview
+    // fetch — pinned REQUIRED (readyState ≥ 1 without any interaction) by
+    // the pre-existing frozen unit-109 picker spec — as an off-origin
+    // request. The audit's subject (nothing leaves the machine) is
+    // untouched: every real network request still hits the hostname test.
+    if (url.startsWith('blob:') || url.startsWith('data:') || url.startsWith('about:')) return
+    const host = new URL(url).hostname
+    if (host !== '127.0.0.1' && host !== 'localhost') guards.offOrigin.push(url)
   })
   page.on('console', (msg) => {
     const text = msg.text()
