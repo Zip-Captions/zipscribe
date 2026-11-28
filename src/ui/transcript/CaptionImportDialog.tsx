@@ -49,9 +49,16 @@ export interface CaptionImportDialogProps {
   port: CaptionImportPort
   app: EditorApp
   onClose: () => void
+  /**
+   * EXTENDS (unit-112, FR-112.2 — optional, additive): called after a
+   * SUCCESSFUL apply, alongside the close. The Workbench lands the sidebar
+   * on the Subtitles tab there (#53: imported rows must be visible without
+   * a hunt). Absent on every frozen mount path (unit-104/302 suites).
+   */
+  onImported?: () => void
 }
 
-export function CaptionImportDialog({ file, port, app, onClose }: CaptionImportDialogProps): ReactNode {
+export function CaptionImportDialog({ file, port, app, onClose, onImported }: CaptionImportDialogProps): ReactNode {
   const [analysis, setAnalysis] = useState<CaptionAnalyzeOutcome | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [prefixMode, setPrefixMode] = useState<'auto' | 'on' | 'off'>('auto')
@@ -111,6 +118,7 @@ export function CaptionImportDialog({ file, port, app, onClose }: CaptionImportD
   function confirm(): void {
     if (applied) {
       onClose()
+      onImported?.()
       return
     }
     if (analysis === null || pending) return
@@ -151,15 +159,33 @@ export function CaptionImportDialog({ file, port, app, onClose }: CaptionImportD
       // US-302.4: keep the dialog open so surplus cues are REPORTED when present
       // (nothing is silently dropped); a clean import closes immediately.
       if (surplus > 0) setApplied(true)
-      else onClose()
+      else {
+        onClose()
+        onImported?.()
+      }
       return
     }
     const rejection = app.dispatch('captions-import', { blocks: analysis.blocks, speakers: [...analysis.speakers], replace: true })
-    if (rejection === null) onClose()
-    else {
+    if (rejection !== null) {
       setPending(false)
       setRejectCode(rejection.code)
+      return
     }
+    // unit-112 (FR-112.3, US-07.2/US-301.4): a source import records the
+    // Language field as JOB OUTPUT through the frozen-legal seam — the SAME
+    // `applyWithoutHistory` doctrine unit-304 uses for the transcribe path
+    // (never an undo step; `CaptionsImportPayload` stays byte-identical).
+    // The FIELD is the truth: it carries the detection when untouched, so
+    // the detected language persists too, and a user edit beats detection
+    // (explicit-wins). An empty field records nothing (honest unknown).
+    const chosen = language.trim()
+    if (chosen !== '') {
+      app.applyWithoutHistory((draft) => {
+        if (draft.project !== null) draft.project.language = chosen
+      })
+    }
+    onClose()
+    onImported?.()
   }
 
   const report = analysis?.report ?? null
@@ -216,14 +242,25 @@ export function CaptionImportDialog({ file, port, app, onClose }: CaptionImportD
             </p>
             <p className="ts-import-row">
               <span className="ts-import-key">Language</span>
-              {/* Review-r1 F4 (honest-UX): DISPLAY-ONLY — the report's
-                  detected language is shown as evidence, but the frozen
-                  `CaptionsImportPayload` carries NO language field, so an
-                  editable value would silently evaporate at confirm().
-                  Honestly disabled; the tooltip carries the stable code
-                  `CAPTION_IMPORT_LANGUAGE_UNBOUND` (no contract row invented —
-                  language intake rides with the translation-tracks intent). */}
-              <input data-testid="caption-import-language" className="ts-import-language" value={language} aria-label="Caption language" placeholder="—" disabled readOnly title="CAPTION_IMPORT_LANGUAGE_UNBOUND" />
+              {/* unit-112 (US-07.2 / US-301.4, #54): the field is EDITABLE.
+                  It pre-fills with the report's detected language (the
+                  composition root wires the unit-304 detection seam into
+                  `analyze`), the user can override it, and confirm persists
+                  the field through `applyWithoutHistory` — the frozen-legal
+                  job-output seam (unit-304 doctrine: the explicit choice
+                  wins over detection; no frozen `CaptionsImportPayload`
+                  edit). An empty field is an honest unknown and records
+                  nothing. */}
+              <input
+                data-testid="caption-import-language"
+                className="ts-import-language"
+                value={language}
+                aria-label="Caption language"
+                placeholder="—"
+                onChange={(event) => {
+                  setLanguage(event.target.value)
+                }}
+              />
             </p>
             {report.adjustments.map((adjustment) => (
               <p key={adjustment.code} className="ts-import-adjustment" data-testid="caption-import-report-adjustment" data-code={adjustment.code}>

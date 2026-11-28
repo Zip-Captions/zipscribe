@@ -549,11 +549,28 @@ body,
   left: 50%;
   transform: translateX(-50%);
   z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   padding: 8px 16px;
   background: var(--bg-overlay);
   border: 1px solid var(--danger);
   border-radius: 6px;
   color: var(--text-primary);
+}
+
+/* unit-112 (#65 acceptance): human copy leads, the reason CODE rides the
+   secondary detail line (codes-only, tabular). */
+.ws-toast-detail {
+  color: var(--text-secondary);
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* unit-112 (CC-112.2): the Media-tab caption-add affordance sits under the
+   asset card; the picker containment itself is the unit-109 contract. */
+.ws-caption-add {
+  margin-top: 12px;
 }
 
 /* FR-105.4 (US-2.3.3): the ⌘/ shortcuts overlay — static dialog (no

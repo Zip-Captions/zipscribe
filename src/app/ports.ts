@@ -9,9 +9,12 @@ import { MODEL_REGISTRY } from '../engine/model/registry'
 import { probeCapabilities } from '../engine/model/capability'
 import type { Capabilities, CapabilityEnv } from '../engine/model/capability'
 import type { ModelId } from '../engine/protocol'
+import type { MediaAsset } from '../engine/model'
 import type { CapabilitySnapshot, ModelCachePort } from '../state/jobs'
 import type { SettingsStorage } from '../state/settings'
-import type { ImportCaptionsService } from '../state/services/intake'
+import { buildProjectFromAsset } from '../state/project'
+import { createEngineCaptionImportPort } from '../state/services/caption-import'
+import type { CaptionImportResult, ImportCaptionsService } from '../state/services/intake'
 
 /**
  * Settings persistence over localStorage — unit-101's stopgap until unit-106
@@ -72,6 +75,71 @@ export function createPendingUnit07ImportService(): ImportCaptionsService {
   return {
     sniff: () => Promise.resolve(null),
     importCaptions: () => Promise.reject(new Error('unit07_not_merged')),
+  }
+}
+
+/**
+ * unit-112 (FR-112.1): the REAL caption importer for the composition root.
+ * Sniff and import go through the SAME engine code path as the drop dialog —
+ * `createEngineCaptionImportPort().analyze` → dynamic `import()` of
+ * `engine/captions/import`, so the parse pipeline stays in a lazy chunk
+ * (check-bundle + the CC-112.7 static leg pin that the entry graph never
+ * reaches it). `sniff` is the engine's own extension+content sniff (FR-07.2)
+ * read out of the report: anything the parser rejects classifies as
+ * `null` = not a caption we accept (intake turns that into a CODED
+ * `UNSUPPORTED_CAPTION` rejection — the never-silent CC-101.2 contract).
+ * The parse result is cached per File so a classify-then-import drop parses
+ * exactly once. SECURITY-03: nothing here logs; failures are engine CODES.
+ */
+export function createEngineImportCaptionsService(): ImportCaptionsService {
+  const port = createEngineCaptionImportPort()
+  // A stand-in project for the standalone (pre-project) intake parse: source
+  // mode never reads it (the mapper mints its own blocks/speakers; US-07.1
+  // pins that the input project is never mutated), it exists only to satisfy
+  // the frozen `importCaptions(project, …)` shape. Built through the ONE
+  // canonical construction path (project.ts) so defaults stay honest.
+  const sniffAsset: MediaAsset = {
+    id: 'intake-parse',
+    name: '',
+    kind: 'video',
+    container: '',
+    audioCodec: null,
+    videoCodec: null,
+    duration: 0,
+    width: 0,
+    height: 0,
+    fps: 0,
+    fingerprint: { name: '', size: 0, durationMs: 0, sampleHashes: ['', '', ''] },
+  }
+  const parseProject = buildProjectFromAsset(sniffAsset, undefined, 0)
+  const parsedByFile = new WeakMap<File, Promise<CaptionImportResult>>()
+
+  function parse(file: File): Promise<CaptionImportResult> {
+    const hit = parsedByFile.get(file)
+    if (hit !== undefined) return hit
+    const pending = (async (): Promise<CaptionImportResult> => {
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      const outcome = await port.analyze(parseProject, { name: file.name, bytes }, { speakerPrefixes: 'auto' })
+      return { report: outcome.report, blocks: outcome.blocks }
+    })()
+    parsedByFile.set(file, pending)
+    return pending
+  }
+
+  return {
+    async sniff(file) {
+      try {
+        const { report } = await parse(file)
+        return report.format
+      } catch {
+        // Engine rejection (UNRECOGNIZED_FORMAT / decode failure) — intake
+        // reports the CODE (IN.1 discipline); classification is the honest null.
+        return null
+      }
+    },
+    importCaptions(file) {
+      return parse(file)
+    },
   }
 }
 
