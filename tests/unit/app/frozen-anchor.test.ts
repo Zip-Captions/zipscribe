@@ -123,21 +123,27 @@ describe('CC-112.7: the engine captions surface and the intake contract are byte
   })
 
   test('CC-112.7: the frozen surface is additions-only against the frozen base whenever its objects resolve; otherwise a genuine CI checkout is attested (never vacuous)', () => {
-    // The base is the branch's own ancestor — assert it (a base that is not
-    // an ancestor cannot certify "additions-only since this branch started").
-    let baseIsAncestor = true
-    try {
-      execFileSync('git', ['merge-base', '--is-ancestor', FROZEN_BASE, 'HEAD'], { cwd: fileURLToPath(repoRoot), stdio: 'pipe' })
-    } catch {
-      baseIsAncestor = false
-    }
-    expect(baseIsAncestor, `${FROZEN_BASE} must be an ancestor of HEAD (the frozen base is this branch's develop ancestor — d1c28a1…)`).toBe(true)
-
+    // The base is the branch's own ancestor — assert it WHERE THE BASE
+    // OBJECTS RESOLVE (a base that is not an ancestor cannot certify
+    // "additions-only since this branch started"). Under a shallow CI
+    // checkout (actions/checkout@v4 fetch-depth 1) the base objects are
+    // absent and merge-base cannot answer either way — there the shared
+    // Tier-B predicate below is the attestation (sibling pattern:
+    // tests/unit/intent/caption-translation-anchor.test.ts).
     let baseResolves = true
     try {
       git(['cat-file', '-e', `${FROZEN_BASE}^{commit}`])
     } catch {
       baseResolves = false
+    }
+    if (baseResolves) {
+      let baseIsAncestor = true
+      try {
+        execFileSync('git', ['merge-base', '--is-ancestor', FROZEN_BASE, 'HEAD'], { cwd: fileURLToPath(repoRoot), stdio: 'pipe' })
+      } catch {
+        baseIsAncestor = false
+      }
+      expect(baseIsAncestor, `${FROZEN_BASE} must be an ancestor of HEAD (the frozen base is this branch's develop ancestor — d1c28a1…)`).toBe(true)
     }
     if (!baseResolves) {
       expect(isCiCheckoutContext(), 'frozen base objects missing: the additions-only leg is only honest in a genuine CI checkout (shared Tier-B predicate)').toBe(true)
