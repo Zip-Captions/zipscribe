@@ -15,7 +15,7 @@
 //
 // SECURITY-03: everything rendered is report DATA (format/encoding/counts/
 // codes) and canned labels — caption text never reaches this component.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { EditorApp } from '../../state/history'
 import type { CaptionAnalyzeOutcome, CaptionImportPort } from '../../state/services/caption-import'
@@ -64,6 +64,12 @@ export function CaptionImportDialog({ file, port, app, onClose, onImported }: Ca
   const [prefixMode, setPrefixMode] = useState<'auto' | 'on' | 'off'>('auto')
   const [encodingOverride, setEncodingOverride] = useState<'utf-8' | 'utf-16le' | 'utf-16be' | 'windows-1252' | null>(null)
   const [language, setLanguage] = useState('')
+  // unit-112 review F-3 (US-301.4 explicit-wins): a nonce-driven re-analysis
+  // (encoding/prefix override) re-runs `analyze` and re-fills the field with
+  // the NEW detection — it must not clobber a language the user TYPED. The
+  // flag is a ref, not state: reading it inside the async callback must not
+  // join the effect deps (a keystroke must never re-trigger analysis).
+  const languageTouched = useRef(false)
   const [pending, setPending] = useState(false)
   const [rejectCode, setRejectCode] = useState<string | null>(null)
   const [nonce, setNonce] = useState(0)
@@ -102,7 +108,7 @@ export function CaptionImportDialog({ file, port, app, onClose, onImported }: Ca
       .then((outcome) => {
         if (cancelled) return
         setAnalysis(outcome)
-        setLanguage(outcome.report.detectedLanguage ?? '')
+        if (!languageTouched.current) setLanguage(outcome.report.detectedLanguage ?? '')
       })
       .catch((error: unknown) => {
         if (!cancelled) setFailure(failureCode(error))
@@ -258,6 +264,7 @@ export function CaptionImportDialog({ file, port, app, onClose, onImported }: Ca
                 aria-label="Caption language"
                 placeholder="—"
                 onChange={(event) => {
+                  languageTouched.current = true
                   setLanguage(event.target.value)
                 }}
               />

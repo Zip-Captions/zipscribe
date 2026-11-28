@@ -121,4 +121,46 @@ describe('CC-112.5: the Import dialog Language field is visible, settable, and d
     const language = APP.app.project.getState().project?.language
     expect(language, 'a detected language is recorded — the Languages section must stop lying (#54)').toBe('en')
   })
+
+  test('CC-112.5: a user-TYPED language survives a forced re-analysis — the encoding-override nonce path may not clobber explicit input (review F-3)', async () => {
+    if (CHILD) return
+    installDomStubs()
+    APP = createTestApp({ project: baseProject() })
+    // The stub answers the OVERRIDE with a DIFFERENT detection (en → de) so
+    // the leg proves WHICH value the field carries after re-analysis: with
+    // the explicit-wins guard removed the field re-fills to 'de' and the
+    // final assertion reddens (the corner where explicit silently loses).
+    // Detection is keyed off the encoding option — the re-analysis the
+    // override triggers is the very nonce path under test.
+    const stub: CaptionImportPort = {
+      analyze: async (_project, _file, options) => {
+        const override = 'encoding' in options ? (options.encoding as string | undefined) : undefined
+        const detected = override === undefined || override === 'utf-8' ? 'en' : 'de'
+        return {
+          report: { format: 'srt', encoding: override ?? 'utf-8', cues: IMPORTED.length, blocks: IMPORTED.length, detectedLanguage: detected, adjustments: [] } as never,
+          blocks: IMPORTED.map((b) => ({ ...b, words: b.words.map((w) => ({ ...w })) })),
+          speakers: SPEAKERS,
+        }
+      },
+    }
+    await act(async () => {
+      render(<CaptionImportDialog file={FILE} port={stub} app={APP.app} onClose={() => undefined} />)
+    })
+    await act(async () => {
+      await vi.waitFor(() => expect(screen.queryByTestId('caption-import-report')).toBeTruthy(), { timeout: 1000 })
+    })
+    const field = languageField()
+    expect(field.value, 'precondition: the first analysis pre-filled the detection').toBe('en')
+    await act(async () => {
+      fireEvent.change(field, { target: { value: 'fr' } })
+    })
+    expect(field.value, 'precondition: the user typed over the detection').toBe('fr')
+    await act(async () => {
+      fireEvent.change(screen.getByTestId('caption-import-encoding-select'), { target: { value: 'windows-1252' } })
+    })
+    await act(async () => {
+      await vi.waitFor(() => expect(screen.getByTestId('caption-import-report-encoding').textContent, 'the override re-ran the analysis through the same port').toBe('windows-1252'), { timeout: 1000 })
+    })
+    expect(field.value, 'the re-analysis answered a DIFFERENT language (de) — the typed value survives (US-301.4 explicit-wins)').toBe('fr')
+  })
 })
