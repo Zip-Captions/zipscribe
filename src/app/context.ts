@@ -21,6 +21,7 @@ import { createEngineCaptionImportPort } from '../state/services/caption-import'
 import type { CaptionImportPort } from '../state/services/caption-import'
 import { createWorkerEnginePort } from '../state/services/engine-port'
 import { createChromeTranslationEngine } from '../engine/translate/chrome-translator'
+import type { TranslationEngine } from '../engine/translate/engine'
 import type { WorkerEnginePort } from '../state/services/engine-port'
 import { createTranscribeCommitService } from '../state/services/transcribe-commit'
 import type { TranscribeCommitService } from '../state/services/transcribe-commit'
@@ -43,7 +44,7 @@ import { createVisualizerRuntime } from './visualizer-runtime'
 import type { VisualizerRuntime } from './visualizer-runtime'
 import type { StageController } from './stage'
 import { createBrowserRafDriver } from './browser-rafs'
-import { createLocalStorageSettings, createPendingUnit07ImportService, createProductionModelCache, probeDeviceCapability } from './ports'
+import { createEngineImportCaptionsService, createLocalStorageSettings, createProductionModelCache, probeDeviceCapability } from './ports'
 import { createZipscribeModelCache } from '../engine/model/adapters/browser-cache'
 import type { ModelCache } from '../engine/model/cache'
 import { hasLocalMediaLinked, markLocalMediaLinked } from './real-asr-lane'
@@ -129,6 +130,32 @@ export interface AppContext {
 
 let pending: Promise<AppContext> | null = null
 let active: AppContext | null = null
+
+/**
+ * unit-112 (FR-112.3): the dialog port with the US-07.2 detection seam
+ * wired — the Window LanguageDetector stays behind the unit-304 translation
+ * engine (`chrome-translator` adapter, the sanctioned seam); the engine
+ * mapper calls the injected fn at most once with its ≤ 2 KB cue sample and
+ * never loops on it, so the yielding-batch rule is not engaged here. A
+ * detection failure degrades to `null` — honest "not detected", never a
+ * throw out of the report (SECURITY-03: codes stay in the adapter).
+ */
+function createDetectingCaptionImportPort(port: CaptionImportPort, translation: TranslationEngine): CaptionImportPort {
+  return {
+    analyze: (project, file, options) =>
+      port.analyze(project, file, {
+        ...options,
+        detectLanguage: async (sample) => {
+          try {
+            const guess = await translation.detectLanguage(sample)
+            return guess?.language ?? null
+          } catch {
+            return null
+          }
+        },
+      }),
+  }
+}
 
 function overrideService(result: CaptionImportResult): ImportCaptionsService {
   return {
@@ -522,9 +549,12 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
   // jobId, published to the stage when the `media:probed` reply lands.
   const previewUrlByProbeJobId = new Map<string, string>()
 
-  // Swappable seam: the default is the unit-07 placeholder until the bridge
-  // (or a future unit) installs a real caption importer.
-  let importService: ImportCaptionsService = createPendingUnit07ImportService()
+  // Swappable seam (unit-112, FR-112.1): the default is the REAL engine
+  // importer — extension+content sniff and parsing through the same dynamic-
+  // import lazy boundary as the drop dialog (the parse pipeline stays out of
+  // the initial JS graph, CC-112.7). The ziptest bridge can still swap in a
+  // canned importer via `setCaptionImportOverride`.
+  let importService: ImportCaptionsService = createEngineImportCaptionsService()
   const intake = createIntakeService({
     engine,
     jobs,
@@ -589,9 +619,9 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
     mediaClock,
     visualizer,
     rafs,
-    captionImport: createEngineCaptionImportPort(),
+    captionImport: createDetectingCaptionImportPort(createEngineCaptionImportPort(), translationEngine),
     setCaptionImportOverride(result: CaptionImportResult | null): void {
-      importService = result === null ? createPendingUnit07ImportService() : overrideService(result)
+      importService = result === null ? createEngineImportCaptionsService() : overrideService(result)
     },
     persistence,
     persistenceDeps,

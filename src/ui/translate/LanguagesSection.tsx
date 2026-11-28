@@ -99,7 +99,12 @@ export function LanguagesSection({ app, jobs, onImportTranslation, source }: Lan
     app.dispatch('translation-add-track', { language, origin: 'manual' })
   }
 
-  if (resolvedSource === null) {
+  // FR-112.4 / #54 (unit-112): the section renders PROJECT TRACK TRUTH —
+  // `project.language` + `project.translations`. The transcribe-only empty
+  // state is honest only while NO track exists; an imported source track (or
+  // any translation track) must beat it (the Export dialog already lists
+  // them — the section may not deny them).
+  if (resolvedSource === null && tracked.length === 0) {
     return (
       <section aria-label="Languages" className="lang-section">
         <p className="lang-empty">Transcribe or set a source language to enable translation.</p>
@@ -111,10 +116,22 @@ export function LanguagesSection({ app, jobs, onImportTranslation, source }: Lan
     <section aria-label="Languages" className="lang-section">
       <header className="lang-header">
         <h3>Languages</h3>
-        <button type="button" data-testid="languages-add" className="zip-btn" disabled={!supported} onClick={() => setPickerOpen((open) => !open)}>
+        <button type="button" data-testid="languages-add" className="zip-btn" disabled={!supported || resolvedSource === null} onClick={() => setPickerOpen((open) => !open)}>
           Add language
         </button>
       </header>
+
+      {/* FR-112.4 (US-07.2, #54): the source track is user-visible — the
+          detected-or-chosen language the import recorded rides on
+          `data-language` (tags/labels only, SECURITY-03). Absent (tracks
+          without a source language) the rows still render — the section
+          cannot deny tracks the Export dialog already lists. */}
+      {resolvedSource !== null && (
+        <div className="lang-source" data-testid="languages-source" data-language={resolvedSource}>
+          <span className="lang-source-key">Source</span>
+          <span className="lang-source-tag">{LABEL[resolvedSource] ?? resolvedSource}</span>
+        </div>
+      )}
 
       {/* US-302.1: a polite live region announces run progress (label + percent,
           never transcript text — SECURITY-03). One region for the whole section. */}
@@ -172,10 +189,13 @@ export function LanguagesSection({ app, jobs, onImportTranslation, source }: Lan
                 </button>
               ) : (
                 <div className="lang-row-actions">
-                  <button type="button" data-testid="languages-translate-all" className="zip-btn" onClick={() => startRun(track.language, 'missing')}>
+                  {/* FR-112.4: a run needs a source language — with tracks but
+                      no source yet (imported translation, no detection) the
+                      machine-run buttons are honestly disabled, not a no-op. */}
+                  <button type="button" data-testid="languages-translate-all" className="zip-btn" disabled={resolvedSource === null} onClick={() => startRun(track.language, 'missing')}>
                     Translate all
                   </button>
-                  <button type="button" data-testid="languages-retranslate-stale" className="zip-btn" onClick={() => startRun(track.language, 'stale')}>
+                  <button type="button" data-testid="languages-retranslate-stale" className="zip-btn" disabled={resolvedSource === null} onClick={() => startRun(track.language, 'stale')}>
                     Retranslate stale
                   </button>
                   <button

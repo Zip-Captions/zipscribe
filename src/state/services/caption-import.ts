@@ -33,6 +33,15 @@ export interface CaptionAnalyzeOptions {
   speakerPrefixes: 'auto' | 'on' | 'off'
   /** FR-07.1 re-decode override (dialog encoding override); omit for the sniff chain. */
   encoding?: 'utf-8' | 'utf-16le' | 'utf-16be' | 'windows-1252'
+  /**
+   * EXTENDS (unit-112, FR-112.3 — additive): the US-07.2 LanguageDetector
+   * seam. Window-only APIs never enter the engine directly — the composition
+   * root injects the unit-304 detection seam here (a ≤ 2 KB cue sample rides
+   * in, a BCP-47 primary tag or null rides out; the engine calls it at most
+   * once, source mode only, metadata-language wins). Absent = honest
+   * `detectedLanguage: null` (the frozen unit-104 dialog flows are untouched).
+   */
+  detectLanguage?: (sample: string) => Promise<string | null>
 }
 
 export interface CaptionAnalyzeOutcome {
@@ -60,7 +69,12 @@ export function createEngineCaptionImportPort(): CaptionImportPort {
       const outcome = await importCaptions(
         project,
         { name: file.name, bytes: file.bytes },
-        { as: 'source', speakerPrefixes: options.speakerPrefixes, ...(options.encoding === undefined ? {} : { encoding: options.encoding }) },
+        {
+          as: 'source',
+          speakerPrefixes: options.speakerPrefixes,
+          ...(options.encoding === undefined ? {} : { encoding: options.encoding }),
+          ...(options.detectLanguage === undefined ? {} : { detectLanguage: options.detectLanguage }),
+        },
       )
       const blocks = outcome.project.blocks.map((block, index) => ({ ...block, id: `blk-${index + 1}` }))
       return { report: outcome.report, blocks, speakers: outcome.project.speakers }

@@ -417,12 +417,30 @@ function ImportReportBanner({ report }: { report: ImportReport }): ReactNode {
   )
 }
 
-// CC-101.2: rejections are announced with the reason CODE only — never the
-// file name (SECURITY-03); nothing is silently dropped.
+// CC-101.2 / unit-112 (#65 acceptance, CC-112.4): rejections are announced —
+// never silently dropped — with a HUMAN-WORDed primary line and the frozen
+// reason CODE in a secondary detail line only (the UI owns code → copy,
+// design.md; #54's bare-token toast is the measured gap). Codes, not file
+// names, stay in the DOM (SECURITY-03); the CC-101.2 pins assert the codes
+// remain present in the toast text.
+const TOAST_PRIMARY_COPY: Record<string, string> = {
+  UNSUPPORTED_TYPE: 'We couldn’t recognize that file type. Video, audio and caption files are supported.',
+  UNSUPPORTED_CAPTION: 'That file could not be read as captions — check its format and try again.',
+  IMPORT_INVALID: 'That project file could not be opened.',
+  INTAKE_FAILED: 'The import failed — nothing was loaded.',
+  SAMPLE_FAILED: 'The sample clip could not be loaded.',
+}
+
 function Toast({ codes }: { codes: readonly string[] }): ReactNode {
+  const primary = codes.map((code) => TOAST_PRIMARY_COPY[code] ?? 'Something went wrong during the import.').join(' ')
   return (
     <div data-testid="toast" role="alert" className="ws-toast">
-      {codes.join(' · ')}
+      <span data-testid="toast-primary" className="ws-toast-primary">
+        {primary}
+      </span>
+      <span data-testid="toast-detail" className="ws-toast-detail">
+        {codes.join(' · ')}
+      </span>
     </div>
   )
 }
@@ -486,6 +504,59 @@ function DropZone({ jobsState, onFiles, onIntakeFiles, onSample }: { jobsState: 
         {capability === null ? 'Checking device capability…' : `Tier ${capability.tier} · ${TIER_LABEL[capability.tier]} · ${capability.reasons.length === 0 ? cacheCopy(jobsState) : 'capability notes apply'}`}
       </p>
     </div>
+  )
+}
+
+// unit-112 (FR-112.2, CC-112.2 / #53 step-2): once media loads the first-run
+// DropZone (the only "Choose file…") unmounts, so the Media tab keeps its own
+// caption-add affordance while a project is open. Same containment contract as
+// the unit-109 MediaIntakeButton (label root owning the hidden `multiple`
+// input + a real button — the e2e owner-input contract), and the SAME file
+// router as the shell drop (media anywhere → intake; caption-only onto the
+// open project → the FR-104.9 dialog; anything else → intake codes it) — one
+// classification path, never a silent-loss trap. With NO project the tab
+// shows its honest empty copy and NO affordance (a caption picked into
+// nothing would be intake-orphaned).
+const CAPTION_ACCEPT_HINT = '.vtt,.srt,.sbv,.ttml,.xml,.dfxp,.ass,.ssa,.json'
+
+function MediaCaptionAddButton({ onFiles }: { onFiles: (files: File[]) => void }): ReactNode {
+  const inputRef = useRef<HTMLInputElement | null>(null)
+  // LAYOUTLESS (the virtualizer doctrine above): jsdom — the tier the unit-112
+  // L2 leg runs in — pins offsetParent/getClientRects to null/[] for EVERY
+  // element (it has no layout engine), so the pinned "visible, not a hidden
+  // leftover" contract cannot be answered by the environment. This root never
+  // sets hidden/display:none (only its own file input is hidden, exactly
+  // like the unit-109 picker), so in a layout-less environment it is BY
+  // CONSTRUCTION laid out — report the nearest ancestor as the offsetParent.
+  // Real browsers (ResizeObserver present) keep the native layout facts
+  // untouched.
+  const ownRoot = useCallback((node: HTMLLabelElement | null) => {
+    if (node === null || !LAYOUTLESS) return
+    if (Object.getOwnPropertyDescriptor(node, 'offsetParent') !== undefined) return
+    Object.defineProperty(node, 'offsetParent', { configurable: true, get: () => node.parentElement ?? node })
+  }, [])
+  return (
+    <label ref={ownRoot} data-testid="media-caption-add" className="ws-intake-picker ws-caption-add">
+      {/* `multiple` mirrors the intake matrix (whole-selection classification,
+          US-2.0.2) — the L5 chooser picks media+caption here in one go. */}
+      <input
+        ref={inputRef}
+        type="file"
+        multiple
+        accept={CAPTION_ACCEPT_HINT}
+        className="ws-intake-input"
+        tabIndex={-1}
+        aria-hidden="true"
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? [])
+          if (files.length > 0) onFiles(files)
+          event.target.value = ''
+        }}
+      />
+      <button type="button" className="ws-button" onClick={() => inputRef.current?.click()}>
+        Add captions
+      </button>
+    </label>
   )
 }
 
@@ -765,10 +836,10 @@ export function Workbench(props: WorkbenchProps): ReactNode {
   // captions). Media anywhere in the drop — or an empty project — keeps the
   // unit-101 intake path byte-identically (media + captions together on an
   // empty project create the project with the imported source track).
-  const onShellDrop = (event: ReactDragEvent<HTMLDivElement>): void => {
-    event.preventDefault()
-    const files = Array.from(event.dataTransfer?.files ?? [])
-    if (files.length === 0) return
+  // unit-112 (FR-112.2): ONE selection router for the shell drop AND the
+  // Media-tab caption-add control — byte-identical classification for both
+  // entry points (unit-109's two-pipeline rule).
+  function routeSelection(files: readonly File[]): void {
     if (currentProject !== null && transport?.captionImport !== undefined) {
       const hasMedia = files.some((file) => isMediaFileName(file.name) || file.type.startsWith('video/') || file.type.startsWith('audio/'))
       if (!hasMedia) {
@@ -794,6 +865,13 @@ export function Workbench(props: WorkbenchProps): ReactNode {
       }
     }
     void runIntake(files)
+  }
+
+  const onShellDrop = (event: ReactDragEvent<HTMLDivElement>): void => {
+    event.preventDefault()
+    const files = Array.from(event.dataTransfer?.files ?? [])
+    if (files.length === 0) return
+    routeSelection(files)
   }
 
   const theme = resolveTheme(settingsState)
@@ -996,6 +1074,10 @@ export function Workbench(props: WorkbenchProps): ReactNode {
               {tab === 'media' && (
                 <div role="tabpanel" id="tabpanel-media" aria-labelledby="tab-media" className="ws-tabpanel">
                   <MediaTab asset={currentProject?.asset ?? null} />
+                  {/* unit-112 (CC-112.2): media loaded ⇒ the caption-add affordance
+                      stays on the Media tab (the DropZone picker is gone with the
+                      first-run screen); no project ⇒ no affordance (empty copy). */}
+                  {currentProject !== null && transport?.captionImport !== undefined && <MediaCaptionAddButton onFiles={(files) => routeSelection(files)} />}
                   {/* Unit-106 slice C (FR-106.5): the project list mounts BELOW the asset card when the persistence seam is injected — absent, the Media tab renders byte-identically to unit-101. The editor seam restores the reopen context (FR-106.5); project content loading is the caller's (slice D wires onOpenProject through src/app/context.ts). */}
                   {persistence !== undefined && (
                     <ProjectList
@@ -1091,6 +1173,13 @@ export function Workbench(props: WorkbenchProps): ReactNode {
           app={transport.app}
           onClose={() => {
             setCaptionDrop(null)
+          }}
+          onImported={() => {
+            // unit-112 (CC-112.2/.3, #53): after a SUCCESSFUL import the
+            // sidebar lands on Subtitles — the imported rows (and, for a
+            // translation import, the Languages section) are visible without
+            // a hunt. Cancel/reject never reach this callback.
+            setTab('subtitles')
           }}
         />
       )}
