@@ -49,6 +49,15 @@
 // the only fingerprint source. The stored handle/fingerprint row is never
 // overwritten by a relink; replace-or-keep is the caller's decision.
 //
+// unit-113 (FR-113.1/FR-113.5, additive): the last-opened project id rides an
+// OPTIONAL injected key-value store (`deps.lastOpenedStore` — localStorage in
+// production; absent, the API is inert and boot restore simply never fires).
+// It is deliberately NOT a fourth IDB store (the three-store contract is
+// frozen) and never leaves the origin. The `pagehide` flush mirrors the
+// visibilitychange watcher (FR-113.5): an in-flight-row save already started
+// by the progress-frontier hook gets one last pending-flush chance at unload,
+// still under the same pending-count rule (a clean project writes nothing).
+//
 // SECURITY-03: this module never logs and never interpolates content into an
 // error — failures surface `PersistenceErrorCode` values (codes + numbers)
 // through `deps.onError` and code-only `ZipscribeError`s.
@@ -113,6 +122,12 @@ export interface PanelState {
   transcribe: { language: string | null; modelId: string | null; diarize: boolean }
   lastPlayhead: number
   selection: Selection | null
+  /**
+   * FR-113.3 (unit-113, additive/optional): the transcript's scroll offset at
+   * save time, restored on reopen (the #58 family — a reopen lands where the
+   * user left off). Absent on rows written before unit-113 (treated as 0).
+   */
+  transcriptScroll?: number
 }
 
 export interface ProjectRow {
@@ -156,6 +171,20 @@ export interface PersistenceTimers {
   clearTimeout(id: number): void
 }
 
+/**
+ * unit-113 (FR-113.1): the last-opened project id lives OUTSIDE the frozen
+ * three-store IDB contract — an injected synchronous key-value store
+ * (localStorage in production). Opaque ids only, never content (SECURITY-03).
+ */
+export interface LastOpenedStore {
+  getItem(key: string): string | null
+  setItem(key: string, value: string): void
+  removeItem(key: string): void
+}
+
+/** The single storage key the last-opened pointer occupies. */
+export const LAST_OPENED_KEY = 'zipscribe:last-opened'
+
 export interface PersistenceDeps {
   /** fake-indexeddb in L1/L2/L3; the real factory in e2e. */
   indexedDB?: IDBFactory
@@ -174,6 +203,12 @@ export interface PersistenceDeps {
   /** visibilitychange source in prod; injectable in tests (fake captures the listener). */
   document?: Pick<Document, 'addEventListener'>
   firstSavePersistThresholdBytes?: number
+  /**
+   * unit-113 (FR-113.1): optional KV store behind the last-opened pointer
+   * (localStorage in production). Absent, `rememberLastOpened`/`getLastOpened`
+   * are inert no-ops — the frozen test composition never sees them.
+   */
+  lastOpenedStore?: LastOpenedStore
 }
 
 /** Structurally compatible with the frozen `EditorApp` (unit-102 contract). */
@@ -231,6 +266,13 @@ export interface PersistenceService {
   /** Touch on read: updates lastOpened. */
   getMediaBlob(projectId: string): Promise<Blob | null>
   storageEstimate(): Promise<StorageEstimateView>
+  /**
+   * unit-113 (FR-113.1, additive/optional): the last-opened project pointer
+   * for boot restore. Inert (no-op / null) without `deps.lastOpenedStore`.
+   */
+  rememberLastOpened?(projectId: string): Promise<void>
+  getLastOpened?(): Promise<string | null>
+  forgetLastOpened?(projectId?: string): Promise<void>
 }
 
 const DB_NAME = 'zipscribe'
@@ -256,6 +298,45 @@ const BLANK_ASSET: MediaAsset = {
   height: 0,
   fps: 0,
   fingerprint: { name: '', size: 0, durationMs: 0, sampleHashes: ['', '', ''] },
+}
+
+/**
+ * unit-113 (FR-113.3): the one blank-project factory — `createProjectRow`
+ * persists its output and the New-project activation applies it through the
+ * SAME open seam, so the header/asset-card/stage reset renders the honest
+ * EMPTY state (the #58 zero-placeholder card was a second truth).
+ */
+export function createBlankProject(id: string, name: string, now: number): Project {
+  return {
+    id,
+    name,
+    schemaVersion: 1,
+    asset: structuredClone(BLANK_ASSET),
+    blocks: [],
+    captionOrigin: 'none',
+    translations: [],
+    speakers: [],
+    speakerSource: 'none',
+    language: null,
+    modelId: null,
+    style: structuredClone(BLANK_STYLE),
+    outputAspect: 'source',
+    transcription: 'none',
+    updatedAt: now,
+  }
+}
+
+/**
+ * unit-113 (FR-113.2/.3): the blank-payload predicate — a project whose asset
+ * is the `BLANK_ASSET` shape (never a probed asset: a probe always carries a
+ * name/size). Drives the empty-state renders and gates the relink prompt (a
+ * brand-new project has no media to relink TO).
+ */
+export function isBlankMediaAsset(asset: MediaAsset | null | undefined): boolean {
+  if (asset === null || asset === undefined) return true
+  return (
+    asset.name === '' && asset.duration === 0 && asset.container === '' && asset.width === 0 && asset.height === 0 && asset.fingerprint.name === '' && asset.fingerprint.size === 0 && asset.fingerprint.durationMs === 0
+  )
 }
 
 /** Mirrors the shell broadcast defaults (src/state/project.ts). */
@@ -372,6 +453,15 @@ export function createPersistenceService(deps: PersistenceDeps): PersistenceServ
     // FR-106.2: hidden→flush (the pending-count rule inside saveNow keeps it
     // a no-op unless pending work ≥ 1 — exactly the pinned `hidden` policy).
     deps.document?.addEventListener('visibilitychange', () => {
+      void service.saveNow('hidden')
+    })
+    // FR-113.5 (unit-113): reload/close is not "hidden" — the same bounded
+    // flush rides `pagehide` so a progress-frontier commit that started
+    // moments before an unload gets its pending write issued. Same
+    // pending-count rule: a clean page writes nothing (the frozen FR-106.2
+    // machine is untouched; the fake document in the suites captures the
+    // listener without firing it).
+    deps.document?.addEventListener('pagehide', () => {
       void service.saveNow('hidden')
     })
   }
@@ -710,23 +800,7 @@ export function createPersistenceService(deps: PersistenceDeps): PersistenceServ
   async function createProjectRow(name: string): Promise<string> {
     const id = newProjectId()
     const now = clock.now()
-    const project: Project = {
-      id,
-      name,
-      schemaVersion: 1,
-      asset: structuredClone(BLANK_ASSET),
-      blocks: [],
-      captionOrigin: 'none',
-      translations: [],
-      speakers: [],
-      speakerSource: 'none',
-      language: null,
-      modelId: null,
-      style: structuredClone(BLANK_STYLE),
-      outputAspect: 'source',
-      transcription: 'none',
-      updatedAt: now,
-    }
+    const project: Project = createBlankProject(id, name, now)
     const row: ProjectRow = {
       id,
       schemaVersion: PERSISTENCE_SCHEMA_VERSION,
@@ -767,6 +841,14 @@ export function createPersistenceService(deps: PersistenceDeps): PersistenceServ
         if (settled) return
         settled = true
         inMemoryHandles.delete(id)
+        // unit-113 (FR-113.1): a purged row must never stay the boot-restore
+        // pointer — drop it when it matches (a stale pointer otherwise costs
+        // one openProject miss, but the honest state is empty).
+        try {
+          if (deps.lastOpenedStore?.getItem(LAST_OPENED_KEY) === id) deps.lastOpenedStore.removeItem(LAST_OPENED_KEY)
+        } catch {
+          /* the pointer is opportunistic — a storage failure never blocks the purge */
+        }
         await inTransaction([STORE_PROJECTS, STORE_HANDLES, STORE_BLOBS], 'readwrite', (transaction) => {
           transaction.objectStore(STORE_PROJECTS).delete(id)
           transaction.objectStore(STORE_HANDLES).delete(id)
@@ -984,6 +1066,34 @@ export function createPersistenceService(deps: PersistenceDeps): PersistenceServ
     })
   }
 
+  // ── last-opened pointer (unit-113 FR-113.1, additive + optional) ──────────
+
+  function rememberLastOpened(projectId: string): Promise<void> {
+    try {
+      deps.lastOpenedStore?.setItem(LAST_OPENED_KEY, projectId)
+    } catch {
+      /* opportunistic pointer — a quota-blocked storage never fails the caller */
+    }
+    return Promise.resolve()
+  }
+
+  function getLastOpened(): Promise<string | null> {
+    try {
+      return Promise.resolve(deps.lastOpenedStore?.getItem(LAST_OPENED_KEY) ?? null)
+    } catch {
+      return Promise.resolve(null)
+    }
+  }
+
+  function forgetLastOpened(projectId?: string): Promise<void> {
+    try {
+      if (deps.lastOpenedStore !== undefined && (projectId === undefined || deps.lastOpenedStore.getItem(LAST_OPENED_KEY) === projectId)) deps.lastOpenedStore.removeItem(LAST_OPENED_KEY)
+    } catch {
+      /* see rememberLastOpened */
+    }
+    return Promise.resolve()
+  }
+
   async function storageEstimate(): Promise<StorageEstimateView> {
     const estimate = await deps.estimateStorage()
     const rows = await getAllRows<BlobRow>(STORE_BLOBS)
@@ -1021,6 +1131,9 @@ export function createPersistenceService(deps: PersistenceDeps): PersistenceServ
     cacheMediaBlob,
     getMediaBlob,
     storageEstimate,
+    rememberLastOpened,
+    getLastOpened,
+    forgetLastOpened,
   }
   return service
 }

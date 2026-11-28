@@ -28,6 +28,7 @@ import { isCaptionFileName, isMediaFileName } from '../../state/services/intake'
 import type { CaptionImportPort } from '../../state/services/caption-import'
 import type { EditorApp } from '../../state/history'
 import type { LoadedProject, PersistenceDeps, PersistenceService, RelinkField, SaveState, SaveStateName } from '../../state/services/persistence'
+import { isBlankMediaAsset } from '../../state/services/persistence'
 import type { RafDriver } from '../../state/services/playback/arbitrator'
 import type { StageController } from '../../app/stage'
 import type { VisualizerRuntime } from '../../app/visualizer-runtime'
@@ -99,6 +100,28 @@ export interface WorkbenchProps {
    * project content in src/app/context.ts).
    */
   onOpenProject?: (projectId: string, loaded: LoadedProject | null) => void
+  /**
+   * unit-113 EXTENDS (optional, FR-113.3 #58): fired after the Workbench has
+   * ACTIVATED a freshly created blank row (header/asset-card/stage/playhead
+   * reset) — the composition root uses it to move the boot pointer.
+   */
+  onNewProjectActivated?: (projectId: string, loaded: LoadedProject) => void
+  /**
+   * unit-113 EXTENDS (optional, FR-113.5 #70): the interrupted banner's
+   * resume/restart affordance routes the caller's transcribe entry for that
+   * project (the Workbench opens the popover itself; this is the
+   * composition-root side, e.g. clearing stale job state).
+   */
+  onRestartTranscription?: (projectId: string) => void
+  /**
+   * unit-113 EXTENDS (optional, FR-113.2 #57): the project id whose media
+   * BYTES are gone (post-reload blob-cache miss with no handle) — renders the
+   * honest locate-media prompt (testid family `relink-`) instead of a
+   * silently blank stage. Null/absent = no prompt.
+   */
+  mediaUnattached?: string | null
+  /** unit-113: the locate-media button's handler (composition root owns the picker). */
+  onLocateMedia?: () => void
   /**
    * Unit-106 slice C EXTENDS (optional, CC-106.4 / US-2.4.2): app-level
    * relink state. Set when `persistence.relinkMedia` reports
@@ -638,7 +661,25 @@ function BlockedScreen({ reasons }: { reasons: readonly string[] }): ReactNode {
 }
 
 export function Workbench(props: WorkbenchProps): ReactNode {
-  const { jobs, settings, project, intake, transport, persistence, exportDeps, onOpenProject, relinkMismatch = null, onRelinkKeep, onRelinkReplace, interceptProjectFile, onTabChange } = props
+  const {
+    jobs,
+    settings,
+    project,
+    intake,
+    transport,
+    persistence,
+    exportDeps,
+    onOpenProject,
+    relinkMismatch = null,
+    onRelinkKeep,
+    onRelinkReplace,
+    interceptProjectFile,
+    onTabChange,
+    onNewProjectActivated,
+    onRestartTranscription,
+    mediaUnattached = null,
+    onLocateMedia,
+  } = props
 
   useCommands(settings)
   useTransportCommands(transport?.app)
@@ -735,7 +776,11 @@ export function Workbench(props: WorkbenchProps): ReactNode {
   // persistence stay untouched — same handleFiles, same toasts, same codes;
   // the drop path keeps its byte-identical unit-101/106 behavior.
   async function runIntakeFromPicker(files: readonly File[]): Promise<void> {
-    const before = project.getState().project?.id ?? null
+    const before = project.getState().project
+    const beforeId = before?.id ?? null
+    // unit-113 (FR-113.3 #58): `fillProject` keeps the CURRENT (blank) row's
+    // id — the settle also fires on the blank→media asset transition.
+    const beforeBlank = before !== null && isBlankMediaAsset(before.asset)
     await runIntake(files)
     if (persistence === undefined) return
     await new Promise<void>((resolve) => {
@@ -747,7 +792,7 @@ export function Workbench(props: WorkbenchProps): ReactNode {
       const deadline = setTimeout(settle, 10_000)
       unsubscribe = project.subscribe(() => {
         const landed = project.getState().project
-        if (landed !== null && landed.id !== before) {
+        if (landed !== null && (landed.id !== beforeId || (beforeBlank && !isBlankMediaAsset(landed.asset)))) {
           clearTimeout(deadline)
           unsubscribe?.()
           project.setProjectName(landed.name)
@@ -758,6 +803,26 @@ export function Workbench(props: WorkbenchProps): ReactNode {
         }
       })
     })
+  }
+
+  // The last row opened through the Media-tab list this session (the
+  // interrupted-banner owner switch — the list row banner covers it while the
+  // list is mounted; the shell banner owns every other tab).
+  const [lastListOpenedId, setLastListOpenedId] = useState<string | null>(null)
+
+  // FR-113.3 (unit-113, #58): New project ACTIVATES the workspace — header,
+  // asset card (blank → empty copy), stage (no previous <video>/<audio>),
+  // playhead and selection all belong to the fresh row from click #1.
+  function activateNewProject(id: string, loaded: LoadedProject): void {
+    project.loadProject?.(loaded.project)
+    if (transport !== undefined) {
+      transport.app.history.clear()
+      transport.app.editor.setPlayhead(0)
+      transport.app.editor.setSelection({ anchorBlockId: null, focusBlockId: null })
+      transport.stage.setMediaSource(null)
+    }
+    setLastListOpenedId(null)
+    onNewProjectActivated?.(id, loaded)
   }
 
   function openExport(): void {
@@ -864,7 +929,11 @@ export function Workbench(props: WorkbenchProps): ReactNode {
         }
       }
     }
-    void runIntake(files)
+    // unit-113 (FR-113.2 #57, FR-113.3 #58): a plain SHELL drop is an ENTRY
+    // too — it must settle into a saved row (HEAD left the indicator `idle`
+    // and the created row only reached IDB on the next user edit; the #70
+    // row-loss family). Same handleFiles, same toasts/codes.
+    void runIntakeFromPicker(files)
   }
 
   const onShellDrop = (event: ReactDragEvent<HTMLDivElement>): void => {
@@ -919,7 +988,10 @@ export function Workbench(props: WorkbenchProps): ReactNode {
             type="button"
             data-testid="transcribe-button"
             className="ws-button ws-button-primary"
-            disabled={currentProject === null || jobsState.running !== null}
+            // unit-113 (FR-113.3): an activated BLANK row has no media — the
+            // frozen NO_MEDIA_SOURCE path would only hang a job; the honest
+            // affordance for a media-less workspace is the DropZone.
+            disabled={currentProject === null || isBlankMediaAsset(currentProject.asset) || jobsState.running !== null}
             onClick={() => {
               setPopoverOpen((open) => !open)
             }}
@@ -1059,7 +1131,15 @@ export function Workbench(props: WorkbenchProps): ReactNode {
                       persistence={persistence}
                       editor={transport?.app.editor}
                       onOpen={(projectId, loaded) => {
+                        setLastListOpenedId(projectId)
                         onOpenProject?.(projectId, loaded)
+                      }}
+                      onNewProject={(id, loaded) => {
+                        activateNewProject(id, loaded)
+                      }}
+                      onRestartTranscription={(id) => {
+                        onRestartTranscription?.(id)
+                        setPopoverOpen(true)
                       }}
                       relinkMismatch={relinkMismatch}
                       onRelinkKeep={onRelinkKeep}
@@ -1073,18 +1153,29 @@ export function Workbench(props: WorkbenchProps): ReactNode {
               )}
               {tab === 'media' && (
                 <div role="tabpanel" id="tabpanel-media" aria-labelledby="tab-media" className="ws-tabpanel">
-                  <MediaTab asset={currentProject?.asset ?? null} />
+                  {/* unit-113 (FR-113.3 #58): an activated BLANK row renders the
+                      media-tab empty copy — never a probed-looking asset card
+                      for the previous project's fingerprint. */}
+                  <MediaTab asset={currentProject !== null && !isBlankMediaAsset(currentProject.asset) ? currentProject.asset : null} />
                   {/* unit-112 (CC-112.2): media loaded ⇒ the caption-add affordance
                       stays on the Media tab (the DropZone picker is gone with the
                       first-run screen); no project ⇒ no affordance (empty copy). */}
-                  {currentProject !== null && transport?.captionImport !== undefined && <MediaCaptionAddButton onFiles={(files) => routeSelection(files)} />}
+                  {currentProject !== null && !isBlankMediaAsset(currentProject.asset) && transport?.captionImport !== undefined && <MediaCaptionAddButton onFiles={(files) => routeSelection(files)} />}
                   {/* Unit-106 slice C (FR-106.5): the project list mounts BELOW the asset card when the persistence seam is injected — absent, the Media tab renders byte-identically to unit-101. The editor seam restores the reopen context (FR-106.5); project content loading is the caller's (slice D wires onOpenProject through src/app/context.ts). */}
                   {persistence !== undefined && (
                     <ProjectList
                       persistence={persistence}
                       editor={transport?.app.editor}
                       onOpen={(projectId, loaded) => {
+                        setLastListOpenedId(projectId)
                         onOpenProject?.(projectId, loaded)
+                      }}
+                      onNewProject={(id, loaded) => {
+                        activateNewProject(id, loaded)
+                      }}
+                      onRestartTranscription={(id) => {
+                        onRestartTranscription?.(id)
+                        setPopoverOpen(true)
                       }}
                       relinkMismatch={relinkMismatch}
                       onRelinkKeep={onRelinkKeep}
@@ -1112,13 +1203,44 @@ export function Workbench(props: WorkbenchProps): ReactNode {
           </>
         )}
         <div className="ws-center">
+          {/* FR-113.5 (unit-113, #70): coded interrupted status for the ACTIVE project
+              (count only — SECURITY-03) + resume affordance. While the Media-tab list is
+              mounted with that row opened, the LIST's banner owns the status (frozen
+              CC-106.2) — this shell copy never double-renders. */}
+          {currentProject !== null && currentProject.transcription === 'partial' && !(tab === 'media' && lastListOpenedId === currentProject.id) && (
+            <div data-testid="interrupted-transcription" role="status" className="ws-interrupted-transcription">
+              {`Transcription was interrupted — ${String(currentProject.blocks.length)} blocks kept.`}
+              <button
+                type="button"
+                data-testid="interrupted-restart-button"
+                className="ws-button"
+                onClick={() => {
+                  onRestartTranscription?.(currentProject.id)
+                  setPopoverOpen(true)
+                }}
+              >
+                Re-run transcription
+              </button>
+            </div>
+          )}
+          {/* FR-113.2 (unit-113, #57): bytes gone and no handle to relink from —
+              the honest locate-media prompt (testid family `relink-`) instead of a
+              silently blank stage. */}
+          {mediaUnattached !== null && (
+            <div data-testid="relink-unattached-prompt" role="alert" className="ws-relink-warning">
+              <p className="ws-relink-headline">Media file not available — locate it to restore the preview.</p>
+              <button type="button" data-testid="relink-locate-button" className="ws-button" onClick={onLocateMedia}>
+                Locate media file…
+              </button>
+            </div>
+          )}
           <section data-region="stage" data-testid="panel-stage" tabIndex={-1} role="region" aria-label="Preview stage" className="ws-stage">
             <div data-testid="preview-canvas-layer" ref={canvasHostRef} className="ws-canvas-layer" aria-hidden="true" />
-            {currentProject === null && (
+            {(currentProject === null || isBlankMediaAsset(currentProject.asset)) && (
               <DropZone
                 jobsState={jobsState}
                 onFiles={(files) => {
-                  void runIntake(files)
+                  void runIntakeFromPicker(files)
                 }}
                 onIntakeFiles={(files) => {
                   void runIntakeFromPicker(files)
@@ -1132,7 +1254,7 @@ export function Workbench(props: WorkbenchProps): ReactNode {
                 }}
               />
             )}
-            {currentProject !== null && transport !== undefined && (
+            {currentProject !== null && !isBlankMediaAsset(currentProject.asset) && transport !== undefined && (
               <StageMedia app={transport.app} stage={transport.stage} asset={currentProject.asset} canvasHostRef={canvasHostRef} overlayRenderer={transport.overlayRenderer} visualizer={transport.visualizer} />
             )}
           </section>
