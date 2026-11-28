@@ -326,4 +326,39 @@ test.describe('CC-112.1, CC-112.2, CC-112.3, CC-112.4, CC-112.5, CC-112.6, CC-11
     const esRow = page.locator('section[aria-label=Languages] [data-testid=languages-row][data-language=es]')
     await expect(esRow, 'the Languages section lists the imported es track — parity with what the Export dialog already reports (#54)').toBeVisible({ timeout: 15_000 })
   })
+
+  test('CC-112.6: tracks WITHOUT a source language — an es-only Add-as-translation on a fresh media project lists the es track, no false empty state', async ({ page }) => {
+    test.setTimeout(240_000)
+    await installBuiltInApis(page)
+    await page.goto('/')
+    // Fresh media project ONLY: media loads, no source import, no language
+    // recorded — the #54 tracks-without-source shape reached through the
+    // real click path (the early-return gate the L2 truth leg kill-covers).
+    await loadMediaViaFirstRunChooser(page)
+
+    const languages = page.locator('section[aria-label=Languages]')
+    await page.getByTestId('tab-subtitles').click()
+    await expect(languages, 'precondition: no tracks and no language — the honest empty state stands').toContainText('Transcribe or set a source language', { timeout: 15_000 })
+    await expect(languages.locator('[data-testid=languages-row]'), 'precondition: nothing tracked yet').toHaveCount(0)
+
+    await openCaptionDialog(page)
+    await page.getByTestId('caption-import-use-translation').click()
+    await page.getByTestId('caption-import-target-language').fill('es')
+    await page.getByTestId('caption-import-confirm').click()
+    await expect(
+      page.getByTestId('caption-import-unmatched'),
+      'all 12 cues are unmatched to a (missing) source — the surplus is REPORTED, never silently dropped (numbers only, SECURITY-03)',
+    ).toContainText('12', { timeout: 15_000 })
+    await page.getByTestId('caption-import-confirm').click()
+    await expect(page.getByTestId('caption-import-dialog'), 'the es track landed; Done closes the dialog').toBeHidden({ timeout: 15_000 })
+
+    await page.getByTestId('tab-subtitles').click()
+    await expect(languages, 'the section must not deny a track the project actually has (FR-112.4)').not.toContainText('Transcribe or set a source language', { timeout: 15_000 })
+    const esRow = languages.locator('[data-testid=languages-row][data-language=es]')
+    await expect(esRow, 'the es-only track is listed under its language tag').toBeVisible({ timeout: 15_000 })
+    await expect(languages.locator('[data-testid=languages-row]'), 'exactly one track row — the list is not vacuous clones').toHaveCount(1)
+    await expect(languages.getByTestId('languages-source'), 'no source language is claimed — the project has none (honest state)').toHaveCount(0)
+    const statusText = (await esRow.getByTestId('languages-status').textContent()) ?? ''
+    expect(statusText.trim().length, 'the row carries a real status cell (non-vacuity floor)').toBeGreaterThan(0)
+  })
 })
