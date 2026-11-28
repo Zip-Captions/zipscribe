@@ -93,6 +93,20 @@ describe('CC-110.6: the checkCaptions engine surface is byte-identical to the au
     expect(offenders, `unit-110 must not modify/delete/rename any frozen QC engine file (ruling: UI defaults only, checkCaptions untouched):\n${offenders.join('\n')}`).toEqual([])
     // Positive anchor: the diff machinery is live on this checkout — the same
     // query WITHOUT the frozen pathspec sees this suite's own additions.
-    expect(git(['diff', '--name-only', base, 'HEAD']), 'the branch adds unit-110 files (the diff leg is live, not vacuous)').toMatch(/row-layout|issues-posture|single-surface|longtask-expand|perf-1k-expand|qc-engine-frozen-anchor/u)
+    // unit-113 resolve-gating (sibling pattern 24d4342): branches cut AFTER
+    // unit-110 landed carry its additions BELOW the merge base, so the
+    // unit-110-regex leg cannot answer there. Where it misses, liveness is
+    // attested by the current branch's OWN additions (a non-empty diff is
+    // only producible by a working diff); a branch adding nothing attests
+    // through the shared Tier-B CI-checkout predicate. Never vacuous in
+    // either regime; the digest/offender legs above are untouched.
+    const branchAdds = git(['diff', '--name-only', base, 'HEAD'])
+    if (!/row-layout|issues-posture|single-surface|longtask-expand|perf-1k-expand|qc-engine-frozen-anchor/u.test(branchAdds)) {
+      if (branchAdds.trim() === '') {
+        expect(isCiCheckoutContext(), 'empty branch diff: diff-machinery liveness is only attestable in a genuine CI checkout (shared Tier-B predicate)').toBe(true)
+      } else {
+        expect(branchAdds.trim(), 'branch adds files of its own — the diff machinery is live (unit-110 additions sit below the merge base on post-110 branches)').not.toBe('')
+      }
+    }
   })
 })
