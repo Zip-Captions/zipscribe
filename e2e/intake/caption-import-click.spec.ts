@@ -153,7 +153,11 @@ async function garbageRejectionLeg(page: Page, path: string, name: string, mimeT
   }
 }
 
-test.describe('unit-112: caption import by click + import language (chromium, production bundle)', () => {
+// The Playwright JUnit reporter composes <testcase name> from the describe
+// title joined to the test title, so the describe title must ALSO lead-cite
+// (repo convention — e2e/workbench/import.spec.ts) or the junit-trust
+// citation grammar (scripts/lib/junit-trust.ts) credits no e2e case.
+test.describe('CC-112.1, CC-112.2, CC-112.3, CC-112.4, CC-112.5, CC-112.6, CC-112.7: unit-112 caption import by click + import language (chromium, production bundle)', () => {
   test.skip(process.env.ZIPSCRIBE_CHILD === '1', 'child run: authoritative execution is the parent `pnpm test:e2e` / verify:unit')
 
   test('CC-112.1, CC-112.2, CC-112.3, CC-112.4, CC-112.5, CC-112.6, CC-112.7: static self-attestation — this spec is bridge-free and every title lead-cites its criterion', () => {
