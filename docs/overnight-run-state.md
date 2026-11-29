@@ -23,7 +23,9 @@ do not re-decide its [RULING]s) and the tail of `docs/overnight-ledger.md`.
   samples present/absent), `git merge-tree` vs develop exit 0.
 - All work branches pushed; nothing uncommitted (main checkout sat on
   `ai-dlc/caption-studio-ui/unit-114-status-truth`).
-- Open PRs: **#83 only** (#84/#82/#81/#80/#78/#77/#76/#74/#73/#72 all merged).
+- Open PRs: **#83** (unit-114, CI running) and **#85** (this file + the AGENTS.md resume
+  protocol — docs-only meta; when green, squash-merge it yourself, no review needed).
+  #84/#82/#81/#80/#78/#77/#76/#74/#73/#72 all merged.
 - Preview servers 4173/4174 (owner's — orchestrator relaunched them earlier with
   `nohup corepack pnpm preview` + `node scripts/preview.mjs --port 4174` after a builder
   incident; if dead at resume, relaunch the same way; NEVER kill anything on 4173/4174/9222;
@@ -48,6 +50,8 @@ do not re-decide its [RULING]s) and the tail of `docs/overnight-ledger.md`.
 
 ## Immediate next steps (exact order)
 
+0. If **#85** still open: `gh pr checks 85` → green → `gh pr merge 85 --squash
+   --delete-branch` (docs-only meta; this file's own PR).
 1. `git fetch origin`; check #83: `gh pr checks 83` + `gh run list --branch
    ai-dlc/caption-studio-ui/unit-114-status-truth --limit 1 --json status,conclusion`.
    - If `quality` still pending: poll (~26–45 min; earlier runs took up to 14 polls × 55 s).
