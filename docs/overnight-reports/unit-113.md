@@ -4,14 +4,14 @@ Status: complete (pending CI + merge) — M3, closes #57 #58 #59 #70.
 
 ## Completion criteria (verify:unit --from-branch)
 
-| ID | level · proof | result |
-|---|---|---|
-| CC-113.1 | L5 `e2e/persistence/reload-restores.spec.ts` — reload lands in last-open project: name, 59-cue content-height round-trip (±20 px) + window ≥15 rows, edit provenance, row-6 selection, playhead text, wheel-scrolled ≥40 px restored ±2 px (`panelState.transcriptScroll`) | pass |
-| CC-113.2 | L5 — reopen is never silently blank: own-media (OPFS auto-attach) OR wired relink prompt (both branches; reviewer forced bytes-gone branch to prove the guard) | pass |
-| CC-113.3 | L5+L2 — New project: header honest, empty-state asset card, intake controls mounted, drop binds to current project | pass |
-| CC-113.4 | L5 — per-project stage isolation both directions (own duration/dimensions, never sibling fingerprint) | pass |
-| CC-113.5 | L5 (real whisper-tiny, 9.6 s warm) + L2 — mid-ASR reload keeps streamed rows; `interrupted-transcription` count-only banner + resume affordance | pass |
-| CC-113.6 | L1 static — engine digests + persistence contract suite + intake/playback suites unchanged; additions-only vs bc9f4d3 | pass |
+| ID       | level · proof                                                                                                                                                                                                                                                              | result |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| CC-113.1 | L5 `e2e/persistence/reload-restores.spec.ts` — reload lands in last-open project: name, 59-cue content-height round-trip (±20 px) + window ≥15 rows, edit provenance, row-6 selection, playhead text, wheel-scrolled ≥40 px restored ±2 px (`panelState.transcriptScroll`) | pass   |
+| CC-113.2 | L5 — reopen is never silently blank: own-media (OPFS auto-attach) OR wired relink prompt (both branches; reviewer forced bytes-gone branch to prove the guard)                                                                                                             | pass   |
+| CC-113.3 | L5+L2 — New project: header honest, empty-state asset card, intake controls mounted, drop binds to current project                                                                                                                                                         | pass   |
+| CC-113.4 | L5 — per-project stage isolation both directions (own duration/dimensions, never sibling fingerprint)                                                                                                                                                                      | pass   |
+| CC-113.5 | L5 (real whisper-tiny, 9.6 s warm) + L2 — mid-ASR reload keeps streamed rows; `interrupted-transcription` count-only banner + resume affordance                                                                                                                            | pass   |
+| CC-113.6 | L1 static — engine digests + persistence contract suite + intake/playback suites unchanged; additions-only vs bc9f4d3                                                                                                                                                      | pass   |
 
 ## #59 repro verdict (recorded per [RULING])
 
