@@ -101,12 +101,6 @@ export interface WorkbenchProps {
    */
   onOpenProject?: (projectId: string, loaded: LoadedProject | null) => void
   /**
-   * unit-113 EXTENDS (optional, FR-113.1): the row whose in-place editor was
-   * open when this project was saved (reopen context from panelState).
-   * Forwarded to Transcript as its initial editing posture.
-   */
-  transcriptInitialEditingBlockId?: string | null
-  /**
    * unit-113 EXTENDS (optional, FR-113.3 #58): fired after the Workbench has
    * ACTIVATED a freshly created blank row (header/asset-card/stage/playhead
    * reset) — the composition root uses it to move the boot pointer.
@@ -1121,7 +1115,7 @@ export function Workbench(props: WorkbenchProps): ReactNode {
                       `streaming-segment-row` rows + the FR-104.6 skeleton
                       itself). Without the transport the reserved unit-101
                       streaming-only pane renders alone, as before. */}
-                  {transport !== undefined && transport.rafs !== undefined ? <Transcript key={`${currentProject?.id ?? 'none'}|${props.transcriptInitialEditingBlockId ?? 'x'}`} app={transport.app} rafs={transport.rafs} jobs={jobs} settings={settings} initialEditingBlockId={props.transcriptInitialEditingBlockId} /> : <TranscriptPane segments={jobsState.segments} />}
+                  {transport !== undefined && transport.rafs !== undefined ? <Transcript app={transport.app} rafs={transport.rafs} jobs={jobs} settings={settings} /> : <TranscriptPane segments={jobsState.segments} />}
                   {transport !== undefined && (
                     <LanguagesSection
                       app={transport.app}

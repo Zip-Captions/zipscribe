@@ -128,13 +128,6 @@ export interface PanelState {
    * user left off). Absent on rows written before unit-113 (treated as 0).
    */
   transcriptScroll?: number
-  /**
-   * FR-113.1 (unit-113, additive/optional): the row whose in-place editor was
-   * open at save time — reopening re-mounts that row expanded, exactly the
-   * posture the user left the list in (the editor itself starts from the
-   * committed text; no draft recovery is claimed).
-   */
-  editingBlockId?: string | null
 }
 
 export interface ProjectRow {

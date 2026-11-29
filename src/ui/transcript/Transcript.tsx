@@ -77,13 +77,6 @@ export interface TranscriptProps {
   hiddenSpeakerIds?: readonly string[]
   /** FR-104.8 align: remembered transcribe prefs (language/model) for `startTranscribe({ mode:'align' })`; defaults to the tier model. */
   settings?: SettingsStore
-  /**
-   * FR-113.1 (unit-113, additive): reopen context — the row whose in-place
-   * editor was open when the project was last saved. Applied ONCE at mount
-   * (the editor session itself stays local state); absent/null, boot is
-   * untouched (every frozen mount path unaffected).
-   */
-  initialEditingBlockId?: string | null
 }
 
 // The clamped row box is 20 px (transcript.css) — the estimate IS the true
@@ -255,7 +248,7 @@ export function Transcript(props: TranscriptProps): ReactElement {
   const progress = useStoreValue(jobsStore, (state) => state.progress)
   const segments = useStoreValue(jobsStore, (state) => state.segments)
 
-  const [editingBlockId, setEditingBlockId] = useState<string | null>(() => props.initialEditingBlockId ?? null)
+  const [editingBlockId, setEditingBlockId] = useState<string | null>(null)
   const [editingTranslationBlockId, setEditingTranslationBlockId] = useState<string | null>(null)
   const [popoverBlockId, setPopoverBlockId] = useState<string | null>(null)
   const [hiddenLocal, setHiddenLocal] = useState<readonly string[]>([])

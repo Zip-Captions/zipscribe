@@ -119,8 +119,6 @@ export interface AppContext {
    * composition behavior).
    */
   restoreLastOpened(): Promise<{ projectId: string; mediaAttached: boolean } | null>
-  /** FR-113.1 (unit-113): the panelState reopen editor posture for the CURRENT project (App → Workbench → Transcript). */
-  readonly restoreEditingBlockId: string | null
   /** FR-106.4: post-open relink; a 'silent' outcome attaches the file (stage + blob cache). */
   relinkAfterOpen(projectId: string): Promise<RelinkOutcome>
   /** CC-106.4 keep-or-replace "replace": picker → probe → storeMediaHandle + cacheMediaBlob + attach. True when replaced. */
@@ -260,18 +258,6 @@ function createLocalStorageLastOpened(): LastOpenedStore | undefined {
 function transcriptScrollElement(): HTMLElement | null {
   if (typeof document === 'undefined') return null
   return document.querySelector('[data-testid="transcript-root"]')
-}
-
-/** FR-113.1 (unit-113): the row whose in-place editor is currently open, for
- *  the panelState reopen snapshot (the editor session's DOM is the truth). */
-function readEditingBlockIdFromDom(): string | null {
-  try {
-    const open = globalThis.document?.querySelector('[data-testid="transcript-root"] [contenteditable="true"], [data-testid="transcript-root"] textarea')
-    const row = open?.closest('[data-block-id]')
-    return row?.getAttribute('data-block-id') ?? null
-  } catch {
-    return null
-  }
 }
 
 /**
@@ -539,9 +525,6 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
       lastPlayhead: editor.playhead,
       selection: editor.selection,
       transcriptScroll: userScrollValue,
-      editingBlockId:
-        readEditingBlockIdFromDom() ??
-        (lastEditObserved !== null && Date.now() - lastEditAt < 5_000 ? lastEditObserved : null),
     }
   })
   // PEAKS-HONESTY (slice D): PeaksData is not plumbed into any state slice
@@ -578,7 +561,6 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
           userScrollValue = v
           userScrollAt = now
         }
-        observeEditingRow()
         persistence.notePanelActivity?.()
         if (scrollSaveTimer !== null) clearTimeout(scrollSaveTimer)
         scrollSaveTimer = setTimeout(() => {
@@ -588,25 +570,8 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
       },
       { capture: true, passive: true },
     )
-    const observe = (): void => observeEditingRow()
-    globalThis.document.addEventListener('keydown', observe, { capture: true, passive: true })
-    globalThis.document.addEventListener('pointerdown', observe, { capture: true, passive: true })
   }
 
-  let restoreEditingBlockId: string | null = null
-  // FR-113.1 (unit-113): the in-place editor closes itself on Enter (commit),
-  // so the row the user was editing is observed LIVE from activity events
-  // (keydown/pointerdown/scroll while the editor is mounted) and rides the
-  // panelState snapshot for up to a 5 s window after last sight.
-  let lastEditObserved: string | null = null
-  let lastEditAt = 0
-  function observeEditingRow(): void {
-    const id = readEditingBlockIdFromDom()
-    if (id !== null) {
-      lastEditObserved = id
-      lastEditAt = Date.now()
-    }
-  }
   let userScrollValue = 0
   let userScrollAt = 0
   let scrollSaveTimer: ReturnType<typeof setTimeout> | null = null
@@ -666,14 +631,12 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
     // when the row was CREATED — never a reopen context for a fresh
     // workspace (FR-113.3: blank opens are new workspaces).
     if (loaded.panelState !== null && !isBlankMediaAsset(loaded.project.asset)) {
-      restoreEditingBlockId = loaded.panelState.editingBlockId ?? null
       editorApp.editor.setPlayhead(loaded.panelState.lastPlayhead)
       if (loaded.panelState.selection !== null) editorApp.editor.setSelection(loaded.panelState.selection)
       restoreTranscriptScroll(loaded.panelState.transcriptScroll ?? 0)
     } else {
       // FR-113.3 (unit-113, #58): no reopen context = a NEW workspace — the
       // playhead/selection must never survive from the previous project.
-      restoreEditingBlockId = null
       editorApp.editor.setPlayhead(0)
       editorApp.editor.setSelection({ anchorBlockId: null, focusBlockId: null })
     }
@@ -1014,9 +977,6 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
     modelCache,
     applyLoadedProject,
     restoreLastOpened,
-    get restoreEditingBlockId(): string | null {
-      return restoreEditingBlockId
-    },
     relinkAfterOpen,
     replaceRelinkedMedia,
     importAndOpenProjectFile,

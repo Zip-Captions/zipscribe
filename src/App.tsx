@@ -20,9 +20,6 @@ export function App(): ReactNode {
   // handle to relink from — the Workbench renders the honest locate-media
   // prompt (relink-* family) instead of a silently blank stage.
   const [unattached, setUnattached] = useState<string | null>(null)
-  // FR-113.1: bump after boot restore so the reopen editor posture (a plain
-  // context value, not a store) reaches Workbench with a fresh render.
-  const [restoreEpoch, setRestoreEpoch] = useState(0)
 
   useEffect(() => {
     let mounted = true
@@ -76,21 +73,26 @@ export function App(): ReactNode {
   // FR-113.1 (unit-113): boot restore of the last-opened project (production
   // only — `restoreLastOpened` is inert under `?ziptest=1`; the bridge
   // suites own their project state). A media row whose bytes are gone lands
-  // on the honest locate-media prompt, never a silent blank stage.
+  // on the honest locate-media prompt, never a silent blank stage. The shell
+  // is gated on the restore settling: an observable shell must never be
+  // followed by a header/Projects-list flip-flop (the reopen-route specs
+  // branch on the post-reload first read).
+  const [restoreSettled, setRestoreSettled] = useState(false)
   useEffect(() => {
     if (context === null) return
     void context
       .restoreLastOpened()
       .then((restored) => {
-        setRestoreEpoch((n) => n + 1)
-        if (restored === null || restored.mediaAttached) return
-        const current = context.project.getState().project
-        if (current !== null && current.id === restored.projectId && !isBlankMediaAsset(current.asset)) setUnattached(restored.projectId)
+        if (restored !== null && !restored.mediaAttached) {
+          const current = context.project.getState().project
+          if (current !== null && current.id === restored.projectId && !isBlankMediaAsset(current.asset)) setUnattached(restored.projectId)
+        }
       })
       .catch(() => undefined)
+      .finally(() => setRestoreSettled(true))
   }, [context])
 
-  if (context === null) return null
+  if (context === null || !restoreSettled) return null
   return (
     <Workbench
       jobs={context.jobs}
@@ -98,7 +100,6 @@ export function App(): ReactNode {
       project={context.project}
       intake={context.intake}
       transport={{ app: context.editorApp, stage: context.stage, rafs: context.rafs, captionImport: context.captionImport, visualizer: context.visualizer }}
-      transcriptInitialEditingBlockId={restoreEpoch >= 0 ? context.restoreEditingBlockId : null}
       persistence={context.persistence}
       exportDeps={{ exportService: context.exportService, getSourceBlob: (projectId) => context.getSourceBlob(projectId) }}
       onTabChange={(tab) => {
