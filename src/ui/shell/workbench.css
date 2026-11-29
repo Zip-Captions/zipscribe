@@ -313,6 +313,26 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
+/* unit-114 (FR-114.1, #60): the status bar's own progress bar (the value is
+   the printed %, via aria-valuenow on the same element). */
+.ws-status-progress {
+  display: inline-block;
+  width: 72px;
+  height: 4px;
+  margin-left: 10px;
+  border-radius: 2px;
+  background:
+    linear-gradient(to right, var(--accent, #4c8dff) var(--ws-progress, 0%), transparent var(--ws-progress, 0%)) repeat-x,
+    color-mix(in srgb, currentColor 25%, transparent);
+}
+
+.ws-popover-error {
+  display: block;
+  margin-top: 8px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
 .ws-media-name {
   font-weight: 600;
   margin: 0 0 8px;

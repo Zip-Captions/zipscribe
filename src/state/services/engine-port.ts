@@ -73,6 +73,21 @@ export function createWorkerEnginePort(options: WorkerEnginePortOptions = {}): W
   const asrListeners: ((event: AsrEvent) => void)[] = []
   let probeInstance: Worker | null = null
 
+  // unit-114 (FR-114.3, #60 "worker boot failure → silent hang"): a worker
+  // whose module script fails to load fires `error` and then swallows every
+  // post forever. The port detects that BOOT failure (an error before the
+  // lane ever messaged — a mid-run crash keeps develop's existing coded
+  // surfaces), marks the lane dead, and reports it through the additive
+  // `onBootFailure` seam; a post to a dead lane re-reports so a retry can
+  // never resurrect the silence. Codes are owned by the consumer (jobs.ts
+  // renders WORKER_BOOT) — nothing here touches content (SECURITY-03).
+  const bootListeners: ((source: WorkerKind) => void)[] = []
+  const everMessaged = new Map<WorkerKind, boolean>()
+  const bootFailed = new Set<WorkerKind>()
+  const notifyBootFailure = (kind: WorkerKind): void => {
+    for (const listener of [...bootListeners]) listener(kind)
+  }
+
   // Workers are created on first use (boot stays light, FR-1.0.2 doctrine);
   // the diarize/export workers get no listener wiring — the unit-101 slices
   // consume media/asr events only (unit-102 owns the further slices).
@@ -88,13 +103,24 @@ export function createWorkerEnginePort(options: WorkerEnginePortOptions = {}): W
     const worker = createWorker(kind)
     if (kind === 'media') {
       worker.addEventListener('message', (event) => {
+        everMessaged.set(kind, true)
         dispatch(mediaListeners, event.data as MediaEvent)
       })
     } else if (kind === 'asr') {
       worker.addEventListener('message', (event) => {
+        everMessaged.set(kind, true)
         dispatch(asrListeners, event.data as AsrEvent)
       })
     }
+    // unit-114 (FR-114.3): BOOT failure only — a `type: 'error'` event on a
+    // lane that never delivered a message. (The `type` guard also keeps
+    // message-emitting doubles from tripping it.)
+    worker.addEventListener('error', (event: { type?: string }) => {
+      if (event?.type !== 'error') return
+      if (everMessaged.get(kind) === true) return
+      bootFailed.add(kind)
+      notifyBootFailure(kind)
+    })
     workers.set(kind, worker)
     return worker
   }
@@ -110,7 +136,15 @@ export function createWorkerEnginePort(options: WorkerEnginePortOptions = {}): W
     else if (request.t === 'transcribe' || request.t === 'diarize') {
       if (request.pcm.kind === 'stream') ports.push(request.pcm.port)
     }
-    workerFor(kind).postMessage(request, ports.length > 0 ? { transfer: ports } : undefined)
+    const worker = workerFor(kind)
+    if (bootFailed.has(kind)) {
+      // unit-114 (FR-114.3): a request to a dead lane would hang forever —
+      // re-report the boot failure (the status/popover surfaces re-arm) and
+      // skip the doomed post.
+      notifyBootFailure(kind)
+      return
+    }
+    worker.postMessage(request, ports.length > 0 ? { transfer: ports } : undefined)
   }
 
   function subscribe<E>(listeners: ((event: E) => void)[], listener: (event: E) => void): () => void {
@@ -163,6 +197,9 @@ export function createWorkerEnginePort(options: WorkerEnginePortOptions = {}): W
     },
     onAsrEvent(listener: (event: AsrEvent) => void): () => void {
       return subscribe(asrListeners, listener)
+    },
+    onBootFailure(listener: (source: WorkerKind) => void): () => void {
+      return subscribe(bootListeners, listener)
     },
     injectMediaEvent(event: MediaEvent): void {
       dispatch(mediaListeners, event)

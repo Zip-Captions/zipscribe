@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { PersistenceService } from '../../state/services/persistence'
 import { getPwaWorkbox } from './register'
+import { subscribeChunkLoadFailure } from './self-heal'
 
 export interface SwUpdateState {
   /** Toast visible: a waiting update the user has not dismissed. */
@@ -26,6 +27,16 @@ export interface SwUpdateState {
   applyUpdate(): void
   /** Click "Later": park the waiting worker (design.md: it stays parked). */
   dismiss(): void
+  /**
+   * unit-114 (CC-114.4, #50-C): the toast is in CHUNK-RECOVERY mode — a
+   * failed lazy chunk (stale shell post-deploy) asks the same
+   * unregister+reload question. The settle gate is bypassed (a zombie has
+   * nothing to settle) and the prompt renders as an `alertdialog`; still
+   * 100 % user-confirmed — a chunk failure never reloads by itself.
+   * Optional so frozen doubles that predate unit-111…114 keep compiling
+   * (absent = normal update mode).
+   */
+  chunkRecovery?: boolean
 }
 
 export function useSwUpdate(persistence: PersistenceService | undefined): SwUpdateState {
@@ -33,6 +44,20 @@ export function useSwUpdate(persistence: PersistenceService | undefined): SwUpda
   const [dismissed, setDismissed] = useState(false)
   const [skipRequested, setSkipRequested] = useState(false)
   const [settled, setSettled] = useState(persistence === undefined || isSettled(persistence))
+  const [chunkCode, setChunkCode] = useState<string | null>(null)
+
+  // unit-114 (CC-114.4): a failed lazy chunk arms the SAME prompt, even
+  // without a waiting worker and even mid-save (the settle gate only
+  // protects a WORKING app from losing work — a zombie app is the loss).
+  useEffect(
+    () =>
+      subscribeChunkLoadFailure((code) => {
+        setChunkCode((current) => current ?? code)
+        setWaiting(true)
+        setDismissed(false)
+      }),
+    [],
+  )
 
   useEffect(() => {
     const workbox = getPwaWorkbox()
@@ -102,7 +127,7 @@ export function useSwUpdate(persistence: PersistenceService | undefined): SwUpda
     setDismissed(true)
   }, [])
 
-  return { visible: waiting && !dismissed && settled, applyUpdate, dismiss }
+  return { visible: waiting && !dismissed && (settled || chunkCode !== null), applyUpdate, dismiss, chunkRecovery: chunkCode !== null }
 }
 
 function isSettled(persistence: PersistenceService): boolean {

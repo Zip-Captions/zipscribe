@@ -18,6 +18,7 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import type { ModelId } from '../../engine/protocol'
+import { isPhantomAsrRow } from '../../engine/model/asr-adapter-support'
 import { defaultModelForTier } from '../../state/jobs'
 import type { JobsState, JobsStore } from '../../state/jobs'
 import { languageLabel, modelLabel } from '../language-labels'
@@ -47,7 +48,12 @@ export function TranscribePopover({ jobs, jobsState, hasCaptions, offlineSuggest
   const [language, setLanguage] = useState<string | null>(null)
   const [diarize, setDiarize] = useState(false)
 
-  const options = jobsState.modelOptions
+  // unit-114 (CC-114.5, #50-A ruling): registry rows whose engine has no
+  // ASR adapter behind the worker (asr.worker.ts builds the whisper loader
+  // for EVERY id → 404 silent hang) are filtered HERE — the popover never
+  // offers a doomed run. `MODEL_REGISTRY` stays the untouched single source
+  // (the Offline models panel remains the sole cache/size surface).
+  const options = jobsState.modelOptions.filter((option) => !isPhantomAsrRow(option.id, option.sizeLabel))
   const selected = options.find((option) => option.id === selectedModel) ?? null
   const supported = selected?.languages ?? ['*']
   const offered = supported.includes('*') ? CURATED_LANGUAGES : [...supported]
@@ -156,6 +162,14 @@ export function TranscribePopover({ jobs, jobsState, hasCaptions, offlineSuggest
         >
           Start
         </button>
+      )}
+      {/* unit-114 (FR-114.3, #60 "worker boot failure → silent Start"): the
+          popover carries the coded failure (worker/boot failures included)
+          while the run is retryable — codes only, never content (SECURITY-03). */}
+      {(jobsState.error !== null || jobsState.bootError != null) && (
+        <span data-testid="popover-error" className="ws-popover-error">
+          {jobsState.bootError ?? jobsState.error?.code}
+        </span>
       )}
       {offlineSuggestion !== undefined && jobsState.notices.some((notice) => notice.code === 'OFFLINE_MODEL_MISSING') && (
         <div data-testid="popover-offline-suggestion" className="ws-popover-offline">

@@ -20,7 +20,8 @@ import type { Range, ReactVirtualizerOptions } from '@tanstack/react-virtual'
 import type { ExportSettings, Notice, RawSegment, Tier } from '../../engine/protocol'
 import type { MediaAsset, ProjectSnapshot } from '../../engine/model'
 import { defaultModelForTier } from '../../state/jobs'
-import type { JobsState, JobsStore } from '../../state/jobs'
+import type { JobPhase, JobsState, JobsStore } from '../../state/jobs'
+import { reportChunkLoadFailure } from '../pwa/self-heal'
 import type { SettingsStore, WorkbenchSettings } from '../../state/settings'
 import type { ProjectStore } from '../../state/project'
 import type { ImportReport, IntakeService } from '../../state/services/intake'
@@ -607,26 +608,78 @@ const SAVE_STATE_COPY: Record<SaveStateName, string> = {
   'not-saved': 'not saved',
 }
 
+// unit-114 (CC-114.2 / FR-114.3, #60): the indicator was an AT-spam gun —
+// every persistence push (stream-commit re-arms the 2 s autosave debounce
+// every 1–3 s) flushed straight into the polite live region. The TRUTH of
+// the persistence service is untouched; the ANNOUNCEMENT gets display-side
+// hysteresis: a copy never seen recently commits immediately (the frozen
+// CC-106.1 exact-copy contract — distinct states still announce in place),
+// while a RECENT copy (the flap's dirty→saving→saved cycle) only ever
+// commits through a trailing flush ≥ SAVE_ANNOUNCE_DWELL_MS after the last
+// commit, latest state winning (hysteresis delays, never mutes).
+const SAVE_ANNOUNCE_DWELL_MS = 3_000
+const SAVE_RING_SIZE = 4
+
 export function SaveStateIndicator({ persistence }: { persistence: SaveStateSource }): ReactNode {
-  const [state, setState] = useState<SaveState>(() => persistence.getSaveState())
-  const [failureLatched, setFailureLatched] = useState<boolean>(() => persistence.getSaveState().state === 'not-saved')
-  // Same store→React contract as useSnapshot: the subscription flushes the
-  // render synchronously so listener pushes settle without a manual act().
+  const initialCopy = (): string => {
+    const next = persistence.getSaveState()
+    return next.state === 'not-saved' ? 'not saved' : SAVE_STATE_COPY[next.state]
+  }
+  const [announced, setAnnounced] = useState<string>(initialCopy)
+  // Subscription-closure state (refs — renders never depend on them).
+  const announcedRef = useRef<string>(announced)
+  const latchedRef = useRef<boolean>(persistence.getSaveState().state === 'not-saved')
+  const ringRef = useRef<string[]>(announced === '' ? [] : [announced])
+  const lastCommitRef = useRef<number>(-Infinity)
+  const pendingRef = useRef<string | null>(null)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
   useEffect(() => {
+    const commit = (copy: string): void => {
+      lastCommitRef.current = Date.now()
+      if (announcedRef.current === copy) return
+      announcedRef.current = copy
+      ringRef.current = [...ringRef.current.filter((entry) => entry !== copy), copy].slice(-SAVE_RING_SIZE)
+      setAnnounced(copy)
+    }
     const sync = (): void => {
       const next = persistence.getSaveState()
-      setState((current) => (Object.is(current, next) ? current : next))
-      if (next.state === 'not-saved') setFailureLatched(true)
-      else if (next.state === 'saved') setFailureLatched(false)
+      if (next.state === 'not-saved') latchedRef.current = true
+      else if (next.state === 'saved') latchedRef.current = false
+      const copy = latchedRef.current ? 'not saved' : SAVE_STATE_COPY[next.state]
+      if (copy === announcedRef.current) return
+      if (!ringRef.current.includes(copy)) {
+        // Genuinely new copy — the frozen CC-106.1 in-place announcement.
+        commit(copy)
+        return
+      }
+      // Recent copy (the flap): trailing-flush, last state wins.
+      pendingRef.current = copy
+      if (timerRef.current === null) {
+        const wait = Math.max(0, lastCommitRef.current + SAVE_ANNOUNCE_DWELL_MS - Date.now())
+        timerRef.current = setTimeout(() => {
+          timerRef.current = null
+          const pending = pendingRef.current
+          pendingRef.current = null
+          if (pending !== null) commit(pending)
+        }, wait)
+      }
     }
     sync() // catch pushes that landed between render and subscribe
-    return persistence.subscribeSaveState(() => {
+    const unsubscribe = persistence.subscribeSaveState(() => {
       flushSync(sync)
     })
+    return () => {
+      unsubscribe()
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current)
+        timerRef.current = null
+      }
+    }
   }, [persistence])
   return (
     <span data-testid="save-state" aria-live="polite">
-      {failureLatched ? 'not saved' : SAVE_STATE_COPY[state.state]}
+      {announced}
     </span>
   )
 }
@@ -638,14 +691,51 @@ export function SaveStateIndicator({ persistence }: { persistence: SaveStateSour
 // FR-108.3 (unit-108) EXTENDS: a running/late `job:error` renders exactly one
 // coded line (US-2.2.x / CC-I2.11) — the EngineError CODE only, never
 // `detail` (SECURITY-03), never a modal; cleared by the next job start.
+// unit-114 (FR-114.1, #60): the phase machine's single label is the ONLY
+// phase copy — `Idle` can never co-occur with an active label, completion
+// is an announced sticky terminal state, failure is a coded terminal state,
+// and while active the printed % is the slice-derived monotonic display
+// percent, mirrored EXACTLY into a real `role=progressbar` (aria-valuenow
+// and the printed token are one value). Without a phase (frozen hand-built
+// fixtures) the footer renders byte-identically to the unit-101 legacy copy.
+const ACTIVE_JOB_PHASES: readonly JobPhase[] = ['downloading', 'warming', 'transcribing', 'aligning']
+
 function StatusBar({ jobsState, persistence }: { jobsState: JobsState; persistence?: SaveStateSource }): ReactNode {
-  const percent = jobsState.progress !== null && jobsState.progress.totalSec > 0 ? `${Math.round((jobsState.progress.processedSec / jobsState.progress.totalSec) * 100)}%` : 'Idle'
-  const model = jobsState.running === null ? 'no model' : jobsState.running.kind === 'align' ? 'aligning' : 'transcribing'
   const tier = jobsState.capability === null ? 'tier pending' : TIER_LABEL[jobsState.capability.tier]
+  const phaseView = jobsState.statusPhase ?? null
+  const phase = phaseView?.phase ?? 'idle'
+  const active = ACTIVE_JOB_PHASES.includes(phase)
+  const codedFailure = jobsState.bootError ?? jobsState.error?.code ?? null
+  let copy: string
+  if (phase === 'completed') {
+    copy = `completed · ${tier} · ${cacheCopy(jobsState)}`
+  } else if (phase === 'failed') {
+    copy = `failed · ${tier} · ${cacheCopy(jobsState)}`
+  } else if (active && phaseView !== null) {
+    copy = `${phaseView.percent}% · ${phase} · ${tier} · ${cacheCopy(jobsState)}`
+  } else {
+    // Legacy idle copy (unit-101, byte-frozen): percent from the folded
+    // progress (pre-start pins), model segment from `running`.
+    const percent = jobsState.progress !== null && jobsState.progress.totalSec > 0 ? `${Math.round((jobsState.progress.processedSec / jobsState.progress.totalSec) * 100)}%` : 'Idle'
+    const model = jobsState.running === null ? 'no model' : jobsState.running.kind === 'align' ? 'aligning' : 'transcribing'
+    copy = `${percent} · ${model} · ${tier} · ${cacheCopy(jobsState)}`
+  }
   return (
     <footer data-testid="status-bar" role="status" aria-live="polite" className="ws-status">
-      {`${percent} · ${model} · ${tier} · ${cacheCopy(jobsState)}`}
-      {jobsState.error !== null && <span data-testid="job-error">{jobsState.error.code}</span>}
+      {copy}
+      {active && phaseView !== null && (
+        <span
+          data-testid="job-progressbar"
+          role="progressbar"
+          aria-label="Transcription progress"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={phaseView.percent}
+          className="ws-status-progress"
+          style={{ ['--ws-progress' as string]: `${phaseView.percent}%` }}
+        />
+      )}
+      {(jobsState.error !== null || jobsState.bootError != null) && <span data-testid="job-error">{codedFailure}</span>}
       {persistence !== undefined && <SaveStateIndicator persistence={persistence} />}
     </footer>
   )
@@ -713,11 +803,14 @@ export function Workbench(props: WorkbenchProps): ReactNode {
   const popoverJobRef = useRef<string | null>(null)
   useEffect(() => {
     const now = jobsState.running?.jobId ?? null
-    if (popoverJobRef.current !== null && now === null && jobsState.error === null) {
+    // unit-114 (FR-114.3, #60): a worker/boot failure (running freed, no
+    // EngineError) must NOT auto-dismiss the popover — the coded notice and
+    // the retry affordance stay visible (the L5 honesty check).
+    if (popoverJobRef.current !== null && now === null && jobsState.error === null && jobsState.bootError == null) {
       setPopoverOpen(false)
     }
     popoverJobRef.current = now
-  }, [jobsState.running, jobsState.error])
+  }, [jobsState.running, jobsState.error, jobsState.bootError])
   const settingsState = useSnapshot(settings)
   const { project: currentProject } = useSnapshot(project)
   const [tab, setTab] = useState<SidebarTab>('subtitles')
@@ -864,9 +957,17 @@ export function Workbench(props: WorkbenchProps): ReactNode {
   function openExport(): void {
     setExportOpen(true)
     if (exportDialog === null) {
-      void import('../export/ExportDialog').then((m) => {
-        setExportDialog(() => m.ExportDialog)
-      })
+      // unit-114 (CC-114.4, #50-C): a failed lazy chunk (stale hashed
+      // post-deploy) used to leave the app a silent half-loaded zombie —
+      // report it on the self-heal bus (the SW surface turns it into the
+      // same user-confirmed unregister+reload prompt, never auto-reload).
+      void import('../export/ExportDialog')
+        .then((m) => {
+          setExportDialog(() => m.ExportDialog)
+        })
+        .catch(() => {
+          reportChunkLoadFailure('CHUNK_LOAD_FAILED')
+        })
     }
   }
 
