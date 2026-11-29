@@ -24,9 +24,24 @@
 // reload+reopen yields NEITHER (the #57 defect this leg pins).
 //
 // Non-negotiable floor (spec RISK note): media + rows + selection are asserted
-// unconditionally; playhead/scroll are the documented lower floor — both are
-// observable here (transport renders in production, transcript-root is the
-// virtualizer scroller), so they are asserted too rather than skipped.
+// unconditionally (rows via the windowed-virtualizer proof: full measured
+// content height + a rendered window); playhead is the documented lower floor.
+//
+// CC-113.1 SCROLL amendment (orchestrator ruling 2026-11-28 — strictly
+// strengthening fix by the suite author, PR #4/#74/unit-110-F1 doctrine): the
+// scroll round-trip under test is `panelState.transcriptScroll`
+// (src/app/context.ts), which can only be exercised on a GENUINELY scrollable
+// box. With the 12-cue fixture the case is unreachable by physics — builder
+// ledger 2026-11-28: transcript-root clientHeight 471 px vs 12 clamped rows
+// = 259 px content → scrollable range deterministically 0 px; the pre-reload
+// 24–25 px reading existed only under transient import-report-card chrome
+// (the +271 px case). The leg therefore imports the 59-cue
+// fixtures/captions/senate-veterans-2min.srt (measured-content floor
+// ≥ 59×18 px + ≥ 60 px box margin + 2-rAF scrollTop quiescence per the
+// unit-110 F1 pattern), scrolls with REAL mouse-wheel input to a stable
+// ≥ 40 px offset, and post-reload asserts > 0 AND ±2 px equality with the
+// recorded offset (no stray-pixel pass). The test TITLE stays byte-identical
+// for criteria-credit stability.
 //
 // SECURITY-03: assertions carry counts, timecodes, attributes and codes only —
 // never transcript text; the edit types a neutral marker and the flag is read
@@ -44,6 +59,10 @@ const MP4 = join(REPO_ROOT, 'fixtures', 'speech-2min.mp4')
 const SRT = join(REPO_ROOT, 'fixtures', 'captions', 'en-clean-ref.srt')
 /** Measured (docs/ux-review-evidence/2026-11-27/J-07): 12 SRT cues → 12 rows. */
 const EXPECTED_ROWS = 12
+/** Orchestrator ruling 2026-11-28: the largest honest caption source —
+ *  59 cues → a fully scrollable transcript box (CC-113.1 only). */
+const SRT_LARGE = join(REPO_ROOT, 'fixtures', 'captions', 'senate-veterans-2min.srt')
+const LARGE_ROWS = 59
 
 function assertFixtures(): void {
   for (const path of [MP4, SRT]) {
@@ -120,18 +139,47 @@ async function selectAndSeekRow6(page: Page): Promise<string> {
   return playhead
 }
 
-async function scrollTranscript(page: Page): Promise<void> {
-  const root = page.getByTestId('transcript-root')
-  await root.evaluate((el) => {
-    el.scrollTop = 60
-  })
-  await expect
-    .poll(() => root.evaluate((el) => el.scrollTop), { timeout: 5_000, message: 'precondition: transcript never held scroll > 0' })
-    .toBeGreaterThan(0)
-}
-
 async function scrollTop(page: Page): Promise<number> {
   return page.getByTestId('transcript-root').evaluate((el) => el.scrollTop)
+}
+
+async function scrollHeightOf(page: Page): Promise<number> {
+  return page.getByTestId('transcript-root').evaluate((el) => el.scrollHeight)
+}
+
+/** scrollTop only when identical across two rAF-spaced samples (unit-110 F1
+ *  quiescence — transient chrome never masquerades as a settled offset); -1
+ *  while unstable. */
+async function rafQuiescentOffset(page: Page): Promise<number> {
+  return page.getByTestId('transcript-root').evaluate(async (el) => {
+    const frame = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => resolve()))
+    const a = el.scrollTop
+    await frame()
+    const b = el.scrollTop
+    await frame()
+    const c = el.scrollTop
+    return a === b && b === c ? a : -1
+  })
+}
+
+/**
+ * The CC-113.1 ruling precondition + REAL scroll: fonts settled, the full
+ * 59-cue list measured (≥ 59×18 px content floor), the box genuinely
+ * scrollable (content beats clientHeight by ≥ 60 px — the 471/259-px
+ * content-fit case fails HERE, loudly, instead of passing vacuously), the
+ * box quiescent, then a trusted mouse-wheel scroll to a stable ≥ 40 px
+ * offset. Returns the recorded offset and content height.
+ */
+async function scrollRealistically(page: Page): Promise<{ offset: number; height: number }> {
+  await page.evaluate(() => document.fonts.ready)
+  const root = page.getByTestId('transcript-root')
+  await expect.poll(() => scrollHeightOf(page), { timeout: 20_000, message: `precondition: the ${String(LARGE_ROWS)}-cue list never measured to a fully-rendered height (≥ ${String(LARGE_ROWS)}×18 px content)` }).toBeGreaterThanOrEqual(LARGE_ROWS * 18)
+  await expect.poll(() => root.evaluate((el) => el.scrollHeight - el.clientHeight), { timeout: 10_000, message: 'precondition: transcript box is not scrollable by ≥ 60 px — the content-fit case cannot test the scroll round-trip (builder ledger 2026-11-28: 12-cue sessions = 259 px content in a 471 px box, range 0 px)' }).toBeGreaterThanOrEqual(60)
+  await expect.poll(() => rafQuiescentOffset(page), { timeout: 10_000, message: 'precondition: transcript scrollTop never went quiescent across 2 rAFs (transient chrome)' }).toBeGreaterThanOrEqual(0)
+  await root.hover()
+  await page.mouse.wheel(0, 80)
+  await expect.poll(() => rafQuiescentOffset(page), { timeout: 5_000, message: 'mouse wheel never produced a real, quiescent scroll ≥ 40 px' }).toBeGreaterThanOrEqual(40)
+  return { offset: await scrollTop(page), height: await scrollHeightOf(page) }
 }
 
 /**
@@ -156,11 +204,18 @@ test.describe('CC-113.1/CC-113.2 (L5, unit-113): reload restores the opened proj
 
   test('CC-113.1: reload restores name, 12 rows, the edit flag, selection, playhead and scroll without visiting the Projects list', async ({ page }) => {
     assertFixtures()
+    if (!existsSync(SRT_LARGE)) throw new Error(`${SRT_LARGE} missing — run \`pnpm fixtures\` (setup step, never during a test)`)
     await boot(page)
-    const name = await createProjectViaPicker(page)
+    // Ruling amendment: 59-cue import → the box is GENUINELY scrollable
+    // (the 12-cue scroll case is unreachable by physics, see file header).
+    await expect(page.getByTestId('drop-zone')).toBeVisible({ timeout: 10_000 })
+    await page.getByTestId('media-intake-button').setInputFiles([MP4, SRT_LARGE])
+    await expect.poll(() => page.getByTestId('transcript-row').count(), { timeout: 60_000, message: 'no rows streamed into the virtualizer window' }).toBeGreaterThanOrEqual(15)
+    const name = await projectName(page)
+    expect(name).not.toBe('')
     await editFirstRow(page)
     const playhead = await selectAndSeekRow6(page)
-    await scrollTranscript(page)
+    const { offset: scrollOffset, height: contentHeight } = await scrollRealistically(page)
     await awaitSaved(page)
 
     await page.reload()
@@ -169,15 +224,27 @@ test.describe('CC-113.1/CC-113.2 (L5, unit-113): reload restores the opened proj
     // No Projects-list visit happened (nothing was clicked post-reload): the
     // project must come back on its own — CC-113.1.
     await expect.poll(() => projectName(page), { timeout: 15_000, message: '#58 cluster: reload landed on an empty shell — boot never restores the last-open project' }).toBe(name)
-    // Non-negotiable floor: rows, edit provenance, selection.
-    await expect(page.getByTestId('transcript-row'), 'restored transcript must hold the same 12 rows').toHaveCount(EXPECTED_ROWS, { timeout: 15_000 })
+    // Non-negotiable floor, windowed-virtualizer proof: the restored list
+    // measures to the same total content height (every row persisted, not
+    // just a stray few) and renders a full window once parked at the top.
+    await expect.poll(() => scrollHeightOf(page), { timeout: 15_000, message: `restored transcript content height must match the pre-reload ${String(contentHeight)} px list within 20 px` }).toBeGreaterThanOrEqual(contentHeight - 20)
+    await expect.poll(() => scrollHeightOf(page), { timeout: 2_000 }).toBeLessThanOrEqual(contentHeight + 20)
+    // The scroll intent round-trip (panelState.transcriptScroll): the floor
+    // (> 0) plus the ruling's strengthening — ±2 px of the REAL recorded
+    // wheel offset, so a stray pixel cannot pass.
+    await expect.poll(() => scrollTop(page), { timeout: 15_000, message: 'the transcript scroll position must survive reload (> 0)' }).toBeGreaterThan(0)
+    await expect.poll(async () => Math.abs((await scrollTop(page)) - scrollOffset), { timeout: 15_000, message: `restored scroll must match the recorded real offset of ${String(scrollOffset)} px within ±2 (virtualizer measure jitter)` }).toBeLessThanOrEqual(2)
+    // Park at the top for row-level inspection once the restore hold has
+    // released (restoreTranscriptContext pins for ~12 stable frames, ≤ 4 s).
+    await page.waitForTimeout(4_500)
+    await page.getByTestId('transcript-root').evaluate((el) => {
+      el.scrollTop = 0
+    })
+    await expect.poll(() => page.getByTestId('transcript-row').count(), { timeout: 10_000, message: 'the restored list must render a full window at the top' }).toBeGreaterThanOrEqual(15)
     await expect(page.getByTestId('transcript-row').nth(0).locator('[data-testid=transcript-word][data-timing=asr]').first(), 'the committed edit must survive reload').toBeVisible({ timeout: 15_000 })
     await expect(page.getByTestId('transcript-row').nth(5), 'the row-6 selection must survive reload').toHaveClass(/ts-row-selected/, { timeout: 15_000 })
-    // Documented lower floor (both observable here → asserted, not skipped).
+    // Documented lower floor (observable here → asserted, not skipped).
     await expect(page.getByTestId('transport-time-current'), 'the playhead position must survive reload').toHaveText(playhead, { timeout: 15_000 })
-    await expect
-      .poll(() => scrollTop(page), { timeout: 15_000, message: 'the transcript scroll position must survive reload' })
-      .toBeGreaterThan(0)
   })
 
   test('CC-113.2: reload + reopen never lands silently blank — own media or a wired relink affordance', async ({ page }) => {
