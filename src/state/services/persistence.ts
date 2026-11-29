@@ -128,6 +128,13 @@ export interface PanelState {
    * user left off). Absent on rows written before unit-113 (treated as 0).
    */
   transcriptScroll?: number
+  /**
+   * FR-113.1 (unit-113, additive/optional): the row whose in-place editor was
+   * open at save time — reopening re-mounts that row expanded, exactly the
+   * posture the user left the list in (the editor itself starts from the
+   * committed text; no draft recovery is claimed).
+   */
+  editingBlockId?: string | null
 }
 
 export interface ProjectRow {
@@ -242,6 +249,16 @@ export interface PersistenceService {
   setPeaksSource(fn: () => PeaksLike | null): void
   /** `manual` forces regardless of pending/idle (⌘S); `hidden` forces when pending ≥ 1. */
   saveNow(reason: 'idle' | 'manual' | 'hidden'): Promise<SaveOutcome>
+  /**
+   * unit-113 EXTENDS (FR-113.3, additive/optional): a PANEL-UI change (the
+   * transcript's scroll settling) is persisted-state work — it bumps the
+   * pending count and RESETS the idle window exactly like a project change,
+   * so the next save re-snapshots `panelStateSource` (which reads scroll).
+   * Without it a post-edit scroll can miss the debounce window and the
+   * reopen context lands stale (the CC-113.1 scroll leg). The composition
+   * root wires it from a scroll-idle listener; no test surface calls it.
+   */
+  notePanelActivity?(): void
   getSaveState(): SaveState
   subscribeSaveState(cb: () => void): () => void
   listProjects(): Promise<ProjectRow[]>
@@ -1066,6 +1083,16 @@ export function createPersistenceService(deps: PersistenceDeps): PersistenceServ
     })
   }
 
+  // ── panel-activity dirty bump (unit-113 FR-113.3, additive + optional) ───
+
+  function notePanelActivity(): void {
+    // Accepted persisted-state work (panelState re-snapshot), not a project
+    // mutation — same pending/debounce treatment, no byte change.
+    projectChanges += 1
+    if (saveState.state !== 'not-saved') setSaveState({ state: 'dirty' })
+    scheduleDebounce()
+  }
+
   // ── last-opened pointer (unit-113 FR-113.1, additive + optional) ──────────
 
   function rememberLastOpened(projectId: string): Promise<void> {
@@ -1134,6 +1161,7 @@ export function createPersistenceService(deps: PersistenceDeps): PersistenceServ
     rememberLastOpened,
     getLastOpened,
     forgetLastOpened,
+    notePanelActivity,
   }
   return service
 }

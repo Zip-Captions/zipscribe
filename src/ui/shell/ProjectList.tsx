@@ -66,6 +66,14 @@ export interface ProjectListProps {
    * click simply re-opens, which is still an honest route into Transcribe).
    */
   onRestartTranscription?: (projectId: string) => void
+  /**
+   * unit-113 EXTENDS (additive/optional, FR-113.3 #58): fired SYNCHRONOUSLY
+   * at click (before the row-creation await) so the composition root can
+   * claim the next intake reply for the blank row being created — the
+   * click→drop race (a drop dispatched while `createProjectRow` is still in
+   * flight would otherwise probe against the previous project).
+   */
+  onNewProjectPending?: () => void
 }
 
 /** Toast-undoable delete window (US-2.4.3 product rule) on the injected timers. */
@@ -95,7 +103,7 @@ function humanizeBytes(bytes: number): string {
 type PendingDelete = { id: string; handle: { commit(): Promise<void>; undo(): void } }
 
 export function ProjectList(props: ProjectListProps): ReactNode {
-  const { persistence, onOpen, editor, relinkMismatch = null, onRelinkKeep, onRelinkReplace, onMediaFiles, onNewProject, onRestartTranscription } = props
+  const { persistence, onOpen, editor, relinkMismatch = null, onRelinkKeep, onRelinkReplace, onMediaFiles, onNewProject, onRestartTranscription, onNewProjectPending } = props
   const timers = props.timers ?? DEFAULT_TIMERS
   const [rows, setRows] = useState<readonly ProjectRow[]>([])
   const [estimate, setEstimate] = useState<StorageEstimateView | null>(null)
@@ -272,17 +280,16 @@ export function ProjectList(props: ProjectListProps): ReactNode {
         data-testid="new-project-button"
         className="ws-button ws-button-primary"
         onClick={() => {
+          onNewProjectPending?.()
           void persistence
             .createProjectRow(NEW_PROJECT_NAME)
-            .then(async (id) => {
+            .then((id) => {
+              // FR-113.3 (#58): activate SYNCHRONOUSLY with the locally built
+              // blank (never an await-in-the-click-path — the frozen drop-on-
+              // New race would otherwise intake against the previous
+              // project and spawn a sibling row).
+              onNewProject?.(id, { project: createBlankProject(id, NEW_PROJECT_NAME, Date.now()), peaks: null, panelState: null, readOnly: false })
               refresh()
-              if (onNewProject !== undefined) {
-                const loaded = await persistence.openProject(id)
-                // FR-113.3 (#58): hand the caller the fresh blank row so the
-                // workspace ACTIVATES (the openProject touch on the new row
-                // doubles as the boot pointer — honest "last opened").
-                onNewProject(id, loaded ?? { project: createBlankProject(id, NEW_PROJECT_NAME, Date.now()), peaks: null, panelState: null, readOnly: false })
-              }
             })
             .catch(() => undefined)
         }}

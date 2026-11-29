@@ -32,7 +32,7 @@ import { createExportService } from '../state/services/export'
 import type { ExportService } from '../state/services/export'
 import { createExportWorkerPort } from '../state/services/export-worker-port'
 import { newJobId } from '../state/ids'
-import type { MediaFingerprint } from '../engine/model'
+import type { MediaAsset, MediaFingerprint } from '../engine/model'
 import { createEditorApp } from '../state/history'
 import type { EditorApp } from '../state/history'
 import { DEFAULT_COMMAND_DEPS } from '../state/commands'
@@ -119,6 +119,8 @@ export interface AppContext {
    * composition behavior).
    */
   restoreLastOpened(): Promise<{ projectId: string; mediaAttached: boolean } | null>
+  /** FR-113.1 (unit-113): the panelState reopen editor posture for the CURRENT project (App → Workbench → Transcript). */
+  readonly restoreEditingBlockId: string | null
   /** FR-106.4: post-open relink; a 'silent' outcome attaches the file (stage + blob cache). */
   relinkAfterOpen(projectId: string): Promise<RelinkOutcome>
   /** CC-106.4 keep-or-replace "replace": picker → probe → storeMediaHandle + cacheMediaBlob + attach. True when replaced. */
@@ -134,6 +136,15 @@ export interface AppContext {
    * of streamed `job:segments` into project blocks). Wired once here; the
    * Transcript itself never commits (frozen FR-104.6).
    */
+  /**
+   * unit-113 EXTENDS (FR-113.3 #58): the New-project click→drop race gate —
+   * `beginNewProjectClaim` is fired AT CLICK (before the row-creation await);
+   * probe replies that land before activation park and are applied onto the
+   * blank row by `settleNewProjectClaim` (the activation's id). An unsettled
+   * claim falls back to the plain createProject (honest, bounded).
+   */
+  beginNewProjectClaim(): void
+  settleNewProjectClaim(projectId: string): void
   transcribeCommit: TranscribeCommitService
   /**
    * FR-204.4 (unit-204): the verified model cache (unit-03 doctrine, browser
@@ -251,33 +262,50 @@ function transcriptScrollElement(): HTMLElement | null {
   return document.querySelector('[data-testid="transcript-root"]')
 }
 
-/** FR-113.3 (unit-113): current transcript scroll offset for the panelState snapshot. */
-function readTranscriptScroll(): number {
+/** FR-113.1 (unit-113): the row whose in-place editor is currently open, for
+ *  the panelState reopen snapshot (the editor session's DOM is the truth). */
+function readEditingBlockIdFromDom(): string | null {
   try {
-    return transcriptScrollElement()?.scrollTop ?? 0
+    const open = globalThis.document?.querySelector('[data-testid="transcript-root"] [contenteditable="true"], [data-testid="transcript-root"] textarea')
+    const row = open?.closest('[data-block-id]')
+    return row?.getAttribute('data-block-id') ?? null
   } catch {
-    return 0
+    return null
   }
 }
 
 /**
  * FR-113.3 (unit-113, #58 family): restore the transcript scroll AFTER the
- * virtualizer has measured its rows — retry on animation frames (bounded)
- * until the offset actually sticks; a layout that can't hold it settles
- * where it can, silently.
+ * virtualizer has measured its rows — pin the offset on animation frames
+ * (bounded ~4 s) and HOLD it across re-measure frames (row auto-measure +
+ * `document.fonts.ready` legitimately reflow the list and can reset the
+ * offset right after it lands); settle once it has stayed on target.
  */
-function restoreTranscriptScroll(offset: number, deadlineFrames = 90): void {
+function restoreTranscriptScroll(offset: number, deadlineFrames = 240): void {
   if (offset <= 0) return
   let frames = 0
+  let stable = 0
   const attempt = (): void => {
-    const element = transcriptScrollElement()
-    if (element !== null && element.scrollHeight > element.clientHeight && element.scrollTop === 0 && frames < deadlineFrames) {
-      element.scrollTop = Math.min(offset, element.scrollHeight - element.clientHeight)
-      if (element.scrollTop > 0) return
-    }
-    if (element !== null && (element.scrollTop > 0 || frames >= deadlineFrames)) return
     frames += 1
+    const element = transcriptScrollElement()
+    if (element !== null) {
+      const max = element.scrollHeight - element.clientHeight
+      if (max > 0) {
+        const target = Math.min(offset, max)
+        if (Math.abs(element.scrollTop - target) <= 1) {
+          stable += 1
+          if (stable >= 12) return
+        } else {
+          stable = 0
+          element.scrollTop = target
+        }
+      } else {
+        stable = 0
+      }
+    }
+    if (frames >= deadlineFrames) return
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(attempt)
+    else setTimeout(attempt, 16)
   }
   attempt()
 }
@@ -510,7 +538,10 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
       transcribe: { language: snapshot.transcribe.language, modelId: snapshot.transcribe.modelId, diarize: snapshot.transcribe.diarize },
       lastPlayhead: editor.playhead,
       selection: editor.selection,
-      transcriptScroll: readTranscriptScroll(),
+      transcriptScroll: userScrollValue,
+      editingBlockId:
+        readEditingBlockIdFromDom() ??
+        (lastEditObserved !== null && Date.now() - lastEditAt < 5_000 ? lastEditObserved : null),
     }
   })
   // PEAKS-HONESTY (slice D): PeaksData is not plumbed into any state slice
@@ -523,6 +554,62 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
   // from boot. A failed open (private mode, no IDB) is the service's coded
   // DB_OPEN_FAILED — never a boot failure, never a console line.
   void persistence.open().catch(() => undefined)
+
+  // FR-113.3 (unit-113): the transcript scroll is REOPEN-CONTEXT state
+  // (`panelState.transcriptScroll`) — an idle scroll bump re-arms the save
+  // window so the position survives a reload even when the last PROJECT
+  // edit predated the scroll (the CC-113.1 timing family). Scroll events do
+  // not bubble → capture-phase document listener, testid-filtered, inert
+  // under `?ziptest=1`.
+  if (!ziptest && typeof globalThis.document !== 'undefined') {
+    globalThis.document.addEventListener(
+      'scroll',
+      (event) => {
+        const target = event.target as HTMLElement | null
+        if (target === null || typeof target.getAttribute !== 'function') return
+        if (target.getAttribute('data-testid') !== 'transcript-root') return
+        const v = target.scrollTop
+        const now = Date.now()
+        // A lone jump-to-zero long after the last activity is a LAYOUT
+        // artifact (re-measure/collapse clamping the box), not the user
+        // scrolling home — keep the remembered value. Consecutive events
+        // (<1.2 s apart) always track the element exactly.
+        if (v > 0 || now - userScrollAt >= 1_200) {
+          userScrollValue = v
+          userScrollAt = now
+        }
+        observeEditingRow()
+        persistence.notePanelActivity?.()
+        if (scrollSaveTimer !== null) clearTimeout(scrollSaveTimer)
+        scrollSaveTimer = setTimeout(() => {
+          scrollSaveTimer = null
+          void persistence.saveNow('idle').catch(() => undefined)
+        }, 350)
+      },
+      { capture: true, passive: true },
+    )
+    const observe = (): void => observeEditingRow()
+    globalThis.document.addEventListener('keydown', observe, { capture: true, passive: true })
+    globalThis.document.addEventListener('pointerdown', observe, { capture: true, passive: true })
+  }
+
+  let restoreEditingBlockId: string | null = null
+  // FR-113.1 (unit-113): the in-place editor closes itself on Enter (commit),
+  // so the row the user was editing is observed LIVE from activity events
+  // (keydown/pointerdown/scroll while the editor is mounted) and rides the
+  // panelState snapshot for up to a 5 s window after last sight.
+  let lastEditObserved: string | null = null
+  let lastEditAt = 0
+  function observeEditingRow(): void {
+    const id = readEditingBlockIdFromDom()
+    if (id !== null) {
+      lastEditObserved = id
+      lastEditAt = Date.now()
+    }
+  }
+  let userScrollValue = 0
+  let userScrollAt = 0
+  let scrollSaveTimer: ReturnType<typeof setTimeout> | null = null
 
   const sourceBlobs = new Map<string, Blob>()
 
@@ -573,13 +660,20 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
     // no history step); a cached blob restores the media without re-upload.
     editorApp.project.loadProject?.(loaded.project)
     editorApp.history.clear()
-    if (loaded.panelState !== null) {
+    userScrollValue = 0
+    userScrollAt = 0
+    // A blank row's stored panelState (if any) is whatever the editor held
+    // when the row was CREATED — never a reopen context for a fresh
+    // workspace (FR-113.3: blank opens are new workspaces).
+    if (loaded.panelState !== null && !isBlankMediaAsset(loaded.project.asset)) {
+      restoreEditingBlockId = loaded.panelState.editingBlockId ?? null
       editorApp.editor.setPlayhead(loaded.panelState.lastPlayhead)
       if (loaded.panelState.selection !== null) editorApp.editor.setSelection(loaded.panelState.selection)
       restoreTranscriptScroll(loaded.panelState.transcriptScroll ?? 0)
     } else {
       // FR-113.3 (unit-113, #58): no reopen context = a NEW workspace — the
       // playhead/selection must never survive from the previous project.
+      restoreEditingBlockId = null
       editorApp.editor.setPlayhead(0)
       editorApp.editor.setSelection({ anchorBlockId: null, focusBlockId: null })
     }
@@ -621,10 +715,15 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
       await persistence.forgetLastOpened?.(id).catch(() => undefined)
       return null
     }
+    const blob = isBlankMediaAsset(loaded.project.asset) ? null : await persistence.getMediaBlob(id)
     applyLoadedProject(loaded)
     if (isBlankMediaAsset(loaded.project.asset)) return { projectId: id, mediaAttached: true }
-    const attached = (await getSourceBlob(id)) !== null
-    return { projectId: id, mediaAttached: attached }
+    // Attach the row's own bytes BEFORE the first post-load render: the
+    // stage (and the transcript box it shares the column with) then mounts
+    // in the SAME posture as a live intake session — reopen = continue, not
+    // a relayout from scratch (FR-113.1 fidelity, #58 family).
+    if (blob !== null) attachObjectUrl(blob)
+    return { projectId: id, mediaAttached: blob !== null }
   }
 
   async function relinkAfterOpen(projectId: string): Promise<RelinkOutcome> {
@@ -708,18 +807,55 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
   // fall through to the frozen createProject byte-for-byte. A composition-
   // root wrapper because `src/state/services/intake.ts` is CC-112.7 digest-
   // frozen — the claim lives where the composition is allowed to change.
+  // FR-113.3 (unit-113, #58): the New-project click→drop race — the click's
+  // `createProjectRow` is an IDB round trip; a drop dispatched in that
+  // window probes against the PREVIOUS (non-blank) current. While a claim is
+  // live the wrapper PARKS such replies and applies them onto the blank row
+  // once activation lands (settleNewProjectClaim); a claim that never
+  // settles falls back to the plain createProject (honest, bounded).
+  let newClaimUntil = 0
+  let parkedProbe: { asset: MediaAsset; captionImport: CaptionImportResult | undefined } | null = null
+  function fillBlank(currentId: string, name: string, asset: MediaAsset, captionImport: CaptionImportResult | undefined): void {
+    const now = Date.now()
+    const built = buildProjectFromAsset(asset, captionImport, now)
+    editorApp.project.loadProject?.({ ...built, id: currentId, name, updatedAt: now })
+  }
+  function beginNewProjectClaim(): void {
+    parkedProbe = null
+    newClaimUntil = Date.now() + 5_000
+  }
+  function settleNewProjectClaim(projectId: string): void {
+    newClaimUntil = 0
+    if (parkedProbe === null) return
+    const parked = parkedProbe
+    parkedProbe = null
+    const current = editorApp.project.getState().project
+    if (current !== null && current.id === projectId && isBlankMediaAsset(current.asset)) {
+      fillBlank(projectId, current.name, parked.asset, parked.captionImport)
+      return
+    }
+    editorApp.project.createProject(parked.asset, parked.captionImport)
+  }
   const intakeProjectPort: ProjectStore = {
     getState: () => editorApp.project.getState(),
     subscribe: (listener) => editorApp.project.subscribe(listener),
     createProject: (asset, captionImport) => {
       const current = editorApp.project.getState().project
-      if (current === null || !isBlankMediaAsset(current.asset)) {
-        editorApp.project.createProject(asset, captionImport)
+      if (current !== null && isBlankMediaAsset(current.asset)) {
+        fillBlank(current.id, current.name, asset, captionImport)
         return
       }
-      const now = Date.now()
-      const built = buildProjectFromAsset(asset, captionImport, now)
-      editorApp.project.loadProject?.({ ...built, id: current.id, name: current.name, updatedAt: now })
+      if (Date.now() < newClaimUntil) {
+        const parked = { asset, captionImport }
+        parkedProbe = parked
+        window.setTimeout(() => {
+          if (parkedProbe !== parked) return
+          parkedProbe = null
+          editorApp.project.createProject(asset, captionImport)
+        }, 4_000)
+        return
+      }
+      editorApp.project.createProject(asset, captionImport)
     },
     hasBlocks: () => editorApp.project.hasBlocks(),
     setProjectName: (name) => editorApp.project.setProjectName(name),
@@ -873,9 +1009,14 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
     getSourceBlob,
     setSourceBlob,
     transcribeCommit,
+    beginNewProjectClaim,
+    settleNewProjectClaim,
     modelCache,
     applyLoadedProject,
     restoreLastOpened,
+    get restoreEditingBlockId(): string | null {
+      return restoreEditingBlockId
+    },
     relinkAfterOpen,
     replaceRelinkedMedia,
     importAndOpenProjectFile,

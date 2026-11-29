@@ -20,6 +20,9 @@ export function App(): ReactNode {
   // handle to relink from — the Workbench renders the honest locate-media
   // prompt (relink-* family) instead of a silently blank stage.
   const [unattached, setUnattached] = useState<string | null>(null)
+  // FR-113.1: bump after boot restore so the reopen editor posture (a plain
+  // context value, not a store) reaches Workbench with a fresh render.
+  const [restoreEpoch, setRestoreEpoch] = useState(0)
 
   useEffect(() => {
     let mounted = true
@@ -79,6 +82,7 @@ export function App(): ReactNode {
     void context
       .restoreLastOpened()
       .then((restored) => {
+        setRestoreEpoch((n) => n + 1)
         if (restored === null || restored.mediaAttached) return
         const current = context.project.getState().project
         if (current !== null && current.id === restored.projectId && !isBlankMediaAsset(current.asset)) setUnattached(restored.projectId)
@@ -94,6 +98,7 @@ export function App(): ReactNode {
       project={context.project}
       intake={context.intake}
       transport={{ app: context.editorApp, stage: context.stage, rafs: context.rafs, captionImport: context.captionImport, visualizer: context.visualizer }}
+      transcriptInitialEditingBlockId={restoreEpoch >= 0 ? context.restoreEditingBlockId : null}
       persistence={context.persistence}
       exportDeps={{ exportService: context.exportService, getSourceBlob: (projectId) => context.getSourceBlob(projectId) }}
       onTabChange={(tab) => {
@@ -139,7 +144,11 @@ export function App(): ReactNode {
           .catch(() => undefined)
       }}
       onNewProjectActivated={(id) => {
+        context.settleNewProjectClaim(id)
         void context.persistence.rememberLastOpened?.(id).catch(() => undefined)
+      }}
+      onNewProjectPending={() => {
+        context.beginNewProjectClaim()
       }}
       relinkMismatch={relink?.differs ?? null}
       onRelinkKeep={() => {

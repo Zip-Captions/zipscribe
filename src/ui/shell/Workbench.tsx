@@ -101,11 +101,21 @@ export interface WorkbenchProps {
    */
   onOpenProject?: (projectId: string, loaded: LoadedProject | null) => void
   /**
+   * unit-113 EXTENDS (optional, FR-113.1): the row whose in-place editor was
+   * open when this project was saved (reopen context from panelState).
+   * Forwarded to Transcript as its initial editing posture.
+   */
+  transcriptInitialEditingBlockId?: string | null
+  /**
    * unit-113 EXTENDS (optional, FR-113.3 #58): fired after the Workbench has
    * ACTIVATED a freshly created blank row (header/asset-card/stage/playhead
    * reset) — the composition root uses it to move the boot pointer.
    */
   onNewProjectActivated?: (projectId: string, loaded: LoadedProject) => void
+  /** unit-113 (FR-113.3 #58): forwarded to the ProjectList New button — the
+   *  composition root claims the next intake reply for the blank row AT
+   *  CLICK (before the row-creation await). */
+  onNewProjectPending?: () => void
   /**
    * unit-113 EXTENDS (optional, FR-113.5 #70): the interrupted banner's
    * resume/restart affordance routes the caller's transcribe entry for that
@@ -676,6 +686,7 @@ export function Workbench(props: WorkbenchProps): ReactNode {
     interceptProjectFile,
     onTabChange,
     onNewProjectActivated,
+    onNewProjectPending,
     onRestartTranscription,
     mediaUnattached = null,
     onLocateMedia,
@@ -792,7 +803,7 @@ export function Workbench(props: WorkbenchProps): ReactNode {
       const deadline = setTimeout(settle, 10_000)
       unsubscribe = project.subscribe(() => {
         const landed = project.getState().project
-        if (landed !== null && (landed.id !== beforeId || (beforeBlank && !isBlankMediaAsset(landed.asset)))) {
+        if (landed !== null && !isBlankMediaAsset(landed.asset) && (landed.id !== beforeId || beforeBlank)) {
           clearTimeout(deadline)
           unsubscribe?.()
           project.setProjectName(landed.name)
@@ -821,6 +832,10 @@ export function Workbench(props: WorkbenchProps): ReactNode {
       transport.app.editor.setSelection({ anchorBlockId: null, focusBlockId: null })
       transport.stage.setMediaSource(null)
     }
+    // A fresh workspace lands on its WORK panel (the frozen drop-on-New
+    // contract observes the new project's rows — the Subtitles panel is the
+    // intake destination, exactly like the first-run screen).
+    setTab('subtitles')
     setLastListOpenedId(null)
     onNewProjectActivated?.(id, loaded)
   }
@@ -1106,7 +1121,7 @@ export function Workbench(props: WorkbenchProps): ReactNode {
                       `streaming-segment-row` rows + the FR-104.6 skeleton
                       itself). Without the transport the reserved unit-101
                       streaming-only pane renders alone, as before. */}
-                  {transport !== undefined && transport.rafs !== undefined ? <Transcript app={transport.app} rafs={transport.rafs} jobs={jobs} settings={settings} /> : <TranscriptPane segments={jobsState.segments} />}
+                  {transport !== undefined && transport.rafs !== undefined ? <Transcript key={`${currentProject?.id ?? 'none'}|${props.transcriptInitialEditingBlockId ?? 'x'}`} app={transport.app} rafs={transport.rafs} jobs={jobs} settings={settings} initialEditingBlockId={props.transcriptInitialEditingBlockId} /> : <TranscriptPane segments={jobsState.segments} />}
                   {transport !== undefined && (
                     <LanguagesSection
                       app={transport.app}
@@ -1137,6 +1152,7 @@ export function Workbench(props: WorkbenchProps): ReactNode {
                       onNewProject={(id, loaded) => {
                         activateNewProject(id, loaded)
                       }}
+                      onNewProjectPending={onNewProjectPending}
                       onRestartTranscription={(id) => {
                         onRestartTranscription?.(id)
                         setPopoverOpen(true)
@@ -1173,6 +1189,7 @@ export function Workbench(props: WorkbenchProps): ReactNode {
                       onNewProject={(id, loaded) => {
                         activateNewProject(id, loaded)
                       }}
+                      onNewProjectPending={onNewProjectPending}
                       onRestartTranscription={(id) => {
                         onRestartTranscription?.(id)
                         setPopoverOpen(true)
