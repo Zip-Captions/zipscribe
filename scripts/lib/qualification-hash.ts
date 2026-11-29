@@ -11,11 +11,20 @@
 // so its bytes are machine-local build output — binding them here made the
 // record unverifiable on any clean checkout (recomputed hash differed from
 // the builder's committed record purely on bundle bytes).
+//
+// `samples/` joins the generated set for the same reason (issue #79): it is
+// populated at build/dev time by `scripts/copy-samples.ts` (byte-exact copy
+// of fixtures/speech-2min.mp4) into the gitignored public dir, so on a clean
+// checkout (CI, fresh clone) its bytes were absent from the hash and every
+// committed record REJECTed until someone ran the build first — the exact
+// harness/F-1 failure mode. The hash stays byte-sensitive to the committed
+// source (src/**, package.json, lockfile, models/**); the sample bytes are
+// a derived copy of fixtures/speech-2min.mp4, never a hash input directly.
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, posix } from 'node:path'
 
-const GENERATED_PUBLIC_DIRS = new Set(['wasm', 'sherpa', 'eval4x', 'fixtures', 'hf-cache', 'harness'])
+const GENERATED_PUBLIC_DIRS = new Set(['wasm', 'sherpa', 'eval4x', 'fixtures', 'hf-cache', 'harness', 'samples'])
 
 function walk(absoluteDir: string, relativeDir: string, files: string[]): void {
   if (!existsSync(absoluteDir)) return
