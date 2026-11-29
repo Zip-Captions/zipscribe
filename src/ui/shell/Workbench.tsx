@@ -617,7 +617,7 @@ const SAVE_STATE_COPY: Record<SaveStateName, string> = {
 // while a RECENT copy (the flap's dirty→saving→saved cycle) only ever
 // commits through a trailing flush ≥ SAVE_ANNOUNCE_DWELL_MS after the last
 // commit, latest state winning (hysteresis delays, never mutes).
-const SAVE_ANNOUNCE_DWELL_MS = 3_000
+const SAVE_ANNOUNCE_DWELL_MS = 5_000
 const SAVE_RING_SIZE = 4
 
 export function SaveStateIndicator({ persistence }: { persistence: SaveStateSource }): ReactNode {
@@ -642,28 +642,53 @@ export function SaveStateIndicator({ persistence }: { persistence: SaveStateSour
       ringRef.current = [...ringRef.current.filter((entry) => entry !== copy), copy].slice(-SAVE_RING_SIZE)
       setAnnounced(copy)
     }
+    const settledCopy = (copy: string): boolean => copy === SAVE_STATE_COPY.saved || copy === SAVE_STATE_COPY.idle
+    let prevTrueSettled = settledCopy(initialCopy())
+    const scheduleFlush = (): void => {
+      if (timerRef.current !== null) return
+      const wait = Math.max(0, lastCommitRef.current + SAVE_ANNOUNCE_DWELL_MS - Date.now())
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null
+        const pending = pendingRef.current
+        pendingRef.current = null
+        if (pending !== null) commit(pending)
+      }, wait)
+    }
     const sync = (): void => {
       const next = persistence.getSaveState()
       if (next.state === 'not-saved') latchedRef.current = true
       else if (next.state === 'saved') latchedRef.current = false
       const copy = latchedRef.current ? 'not saved' : SAVE_STATE_COPY[next.state]
-      if (copy === announcedRef.current) return
+      const trueSettled = settledCopy(copy)
+      if (copy === announcedRef.current) {
+        prevTrueSettled = trueSettled
+        return
+      }
       if (!ringRef.current.includes(copy)) {
         // Genuinely new copy — the frozen CC-106.1 in-place announcement.
         commit(copy)
+        prevTrueSettled = trueSettled
+        return
+      }
+      if (!trueSettled && prevTrueSettled) {
+        // LEAVING a settled state: the cycle must be observable — frozen
+        // witnesses (awaitSaved) prove "persisted" by watching the text
+        // leave 'saved' and return; muting the departure would let them
+        // reload over an uncommitted debounce. Still gated by the dwell,
+        // so the flap's cadence bound holds (every commit is ≥ dwell apart).
+        pendingRef.current = null
+        if (timerRef.current !== null) {
+          clearTimeout(timerRef.current)
+          timerRef.current = null
+        }
+        commit(copy)
+        prevTrueSettled = trueSettled
         return
       }
       // Recent copy (the flap): trailing-flush, last state wins.
       pendingRef.current = copy
-      if (timerRef.current === null) {
-        const wait = Math.max(0, lastCommitRef.current + SAVE_ANNOUNCE_DWELL_MS - Date.now())
-        timerRef.current = setTimeout(() => {
-          timerRef.current = null
-          const pending = pendingRef.current
-          pendingRef.current = null
-          if (pending !== null) commit(pending)
-        }, wait)
-      }
+      scheduleFlush()
+      prevTrueSettled = trueSettled
     }
     sync() // catch pushes that landed between render and subscribe
     const unsubscribe = persistence.subscribeSaveState(() => {
