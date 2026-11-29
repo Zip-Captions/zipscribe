@@ -12,7 +12,18 @@ Purpose: single file to resume the remaining plan after any reboot/crash/session
 Read this FIRST, then `docs/ops/overnight-plan-2026-11-27.md` (authoritative sequencing;
 do not re-decide its [RULING]s) and the tail of `docs/overnight-ledger.md`.
 
+FALLBACK: if this file is missing from your checkout (PR #85 not merged yet and you are
+on a develop-based branch), read the identical-content backup
+`.night/RUNSTATE-2026-11-29.md` (gitignored scratch — survives branch switches). A
+one-line user prompt like "resume our planned work" must be enough: this file + the
+AGENTS.md § Session start / resume protocol carry everything.
+
 ## Where we are (snapshot at park)
+
+CI states at park (2026-11-29 ~23:40 local, do NOT trust — re-poll): #83 quality
+`in_progress` on cf3497c (run 46321800294, ETA 26–45 min from 23:10); #85 quality
+re-running after its prettier fix (failed once on L0 formatting, fixed in "style(docs)"
+commit).
 
 - Repo: `/Users/oblivious/Documents/zipscribe`, remote `Zip-Captions/zipscribe`.
 - develop tip: **1e25dbd** (= #81 unit-206 + #84/#79 qualification-hash fix). Fetch first.
