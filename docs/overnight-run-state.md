@@ -18,7 +18,7 @@ do not re-decide its [RULING]s) and the tail of `docs/overnight-ledger.md`.
 - develop tip: **1e25dbd** (= #81 unit-206 + #84/#79 qualification-hash fix). Fetch first.
 - **In flight: PR #83** (unit-114-status-truth), head **cf3497c**, CI `quality` **in
   progress** (run 46321800294) — merge commit of develop + `chore(qualification):
-  re-sign contentHash on the merged tree (#79 fix landed)`. Proven at park:
+re-sign contentHash on the merged tree (#79 fix landed)`. Proven at park:
   `qualification-check` ACCEPT identical both ways (contentHash `c50f5f875395…`,
   samples present/absent), `git merge-tree` vs develop exit 0.
 - All work branches pushed; nothing uncommitted (main checkout sat on
@@ -51,9 +51,9 @@ do not re-decide its [RULING]s) and the tail of `docs/overnight-ledger.md`.
 ## Immediate next steps (exact order)
 
 0. If **#85** still open: `gh pr checks 85` → green → `gh pr merge 85 --squash
-   --delete-branch` (docs-only meta; this file's own PR).
+--delete-branch` (docs-only meta; this file's own PR).
 1. `git fetch origin`; check #83: `gh pr checks 83` + `gh run list --branch
-   ai-dlc/caption-studio-ui/unit-114-status-truth --limit 1 --json status,conclusion`.
+ai-dlc/caption-studio-ui/unit-114-status-truth --limit 1 --json status,conclusion`.
    - If `quality` still pending: poll (~26–45 min; earlier runs took up to 14 polls × 55 s).
    - If FAIL: pull `gh run view <id> --log-failed`; known tolerations = CC-01.2
      fixtures-pipeline env timeout (local only; CI runs it fine now), #75 PWA flake
@@ -70,7 +70,7 @@ do not re-decide its [RULING]s) and the tail of `docs/overnight-ledger.md`.
    a6cc5ff zero-edited (`git diff a6cc5ff..HEAD -- e2e/status tests/unit/status` = new
    files only), re-run the two new legs + own mutations (seam wiring out → RED;
    chunk-watch out → frozen CC-114.4 leg RED), confirm `git diff origin/develop..HEAD
-   -- vite.config.ts` EMPTY, Tier-A anchors green in full-object context (`pnpm test`
+-- vite.config.ts` EMPTY, Tier-A anchors green in full-object context (`pnpm test`
    model-eval+scaffold), re-#60-prove status sampler, `verify:unit --from-branch`.
    `gh pr review` is denied to subagents → orchestrator posts from
    `.night/review-pr83-r2-comment.md` (same as every round this run).
