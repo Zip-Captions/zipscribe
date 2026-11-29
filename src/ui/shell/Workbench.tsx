@@ -857,11 +857,12 @@ export function Workbench(props: WorkbenchProps): ReactNode {
   // (US-3.2.3 progress + cancel), and the completion toast sentence.
   const [exportOpen, setExportOpen] = useState(false)
   const [exportDialog, setExportDialog] = useState<ComponentType<ExportDialogProps> | null>(null)
-  // unit-114 (CC-114.4): press-early preheat — pointerdown starts the lazy
-  // chunk fetch a beat before the click handler runs (hides the fetch under
-  // the press-to-release window; the failure path is unchanged — openExport
-  // owns the reporting). One shared promise; a settled failure nulls it so
-  // the next click retries honestly.
+  // unit-114 (CC-114.4): hover/press-early preheat — pointerover/pointerdown
+  // start the lazy chunk fetch well before the click handler runs (hides the
+  // fetch under the hover-to-release window). Reporting stays with
+  // openExport (the click): a hover that never clicks is not a user-visible
+  // failure. One shared promise; a CLICKED failure nulls it so the next
+  // click retries honestly.
   const exportPreheatRef = useRef<Promise<typeof import('../export/ExportDialog')> | null>(null)
   const [exportRun, setExportRun] = useState<{ jobId: string; snapshotVersion: number; processedSec: number; totalSec: number; cancelling: boolean } | null>(null)
   const exportCancellingRef = useRef(false)
@@ -962,13 +963,18 @@ export function Workbench(props: WorkbenchProps): ReactNode {
 
   function preheatExport(): void {
     if (exportDialog === null && exportPreheatRef.current === null) {
-      const pending = import('../export/ExportDialog')
-      pending.catch(() => {
-        if (exportPreheatRef.current === pending) exportPreheatRef.current = null
-      })
-      exportPreheatRef.current = pending
+      exportPreheatRef.current = import('../export/ExportDialog')
     }
   }
+
+  const exportEnabled = project.hasBlocks()
+  useEffect(() => {
+    // unit-114 (CC-114.4): once the Export affordance is enabled the dialog
+    // chunk is near-certain (caption work just happened) — fetch it now, off
+    // the click path, so a stale-chunk failure (and the recovery prompt)
+    // arrives before the user presses, not under the click's own round-trip.
+    if (exportEnabled) preheatExport()
+  }, [exportEnabled, exportDialog])
 
   function openExport(): void {
     setExportOpen(true)
@@ -985,6 +991,7 @@ export function Workbench(props: WorkbenchProps): ReactNode {
             setExportDialog(() => m.ExportDialog)
           })
           .catch(() => {
+            if (exportPreheatRef.current === pending) exportPreheatRef.current = null
             reportChunkLoadFailure('CHUNK_LOAD_FAILED')
           })
       }
@@ -1164,6 +1171,7 @@ export function Workbench(props: WorkbenchProps): ReactNode {
           data-testid="export-button"
           className="ws-button"
           disabled={!project.hasBlocks()}
+          onPointerOver={preheatExport}
           onPointerDown={preheatExport}
           onClick={() => {
             openExport()

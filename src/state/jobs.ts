@@ -198,6 +198,35 @@ export interface RunTranslationOptions {
 }
 
 /** Registry default for a tier (unit-02 CC-02.11 spike recommendation); T4/unknown → the T1 row. */
+// unit-114 (FR-114.3 / FR-114.5, #50-C broken shell): the PWA layer marks
+// when the app's installed service worker goes REDUNDANT without ever
+// controlling (failed precache install — the stale/chunk-poisoned shell).
+// Chromium deletes such a registration outright, so the only page-visible
+// signal is workbox-window's `redundant` event; `startTranscribe` consults
+// this flag to surface a coded WORKER_BOOT instead of an inert-silent Start.
+let serviceWorkerInstallBroken = false
+
+/** Mark the installed SW as definitively broken (failed install). Called by
+ *  the PWA layer's workbox-window `redundant` listener when no worker ever
+ *  controlled. Idempotent. */
+export function markServiceWorkerInstallBroken(): void {
+  serviceWorkerInstallBroken = true
+}
+
+/** True once a failed install was observed this document (fresh per reload). */
+export function isServiceWorkerInstallBroken(): boolean {
+  return serviceWorkerInstallBroken
+}
+
+// The PWA boot (PROD build) registers the SW; without that expectation the
+// Start-time `ready` probe below is a no-op (dev has no SW by contract).
+let serviceWorkerRegistrationExpected = false
+
+/** Called once by the PWA layer when the production SW registration ran. */
+export function expectServiceWorkerRegistration(): void {
+  serviceWorkerRegistrationExpected = true
+}
+
 export function defaultModelForTier(tier: Tier | null | undefined): ModelId {
   return TIER_DEFAULT_MODEL[tier === 'T1' || tier === 'T2' || tier === 'T3' ? tier : 'T1']
 }
@@ -685,6 +714,49 @@ export function createJobsStore(deps: {
         state.pendingConfirmDownload = null
         state.bootError = null
       })
+      // unit-114 (FR-114.3 / FR-114.5, #50-C broken shell): the app's
+      // installed service worker definitively FAILED its install (a worker
+      // existed at some point — this is the PROD registration — but none
+      // survives: no active, no installing, no waiting). That is the exact
+      // stale/chunk-poisoned precache state behind "0.0 kB asr.worker →
+      // Start does nothing, silently": the installed shell cannot boot its
+      // lanes reliably. Surface it as a coded WORKER_BOOT at Start (≤ 2 s —
+      // a single async read), never a silent inert Start. A still-installing
+      // worker (slow first visit) is NOT a failure and is skipped; with no
+      // SW at all (dev, or the PROD registration never ran) the probe is a
+      // no-op like every other pwa surface.
+      const surfaceBrokenShell = (): void => {
+        if (store.getState().running !== null && store.getState().running?.jobId !== jobId) return
+        store.setState((state) => {
+          state.bootError = 'WORKER_BOOT'
+          if (state.running?.jobId === jobId) state.running = null
+        })
+        setPhase('failed', 0, 'WORKER_BOOT')
+      }
+      if (isServiceWorkerInstallBroken()) {
+        surfaceBrokenShell()
+      } else if (serviceWorkerRegistrationExpected && typeof navigator !== 'undefined' && navigator.serviceWorker?.ready !== undefined) {
+        // The deterministic witness: a healthy PROD install resolves `ready`
+        // (an activated worker) long before Start — intake always outlasts a
+        // localhost precache install. A failed install NEVER resolves it.
+        // Only "still unresolved 1.2 s into Start" AND "no worker anywhere"
+        // is a broken shell; a still-pending install shows installing or
+        // waiting and is honestly not a failure.
+        void Promise.race([
+          navigator.serviceWorker.ready.then(() => 'ready' as const),
+          new Promise<'timeout'>((resolve) => {
+            setTimeout(() => resolve('timeout'), 1200)
+          }),
+        ])
+          .then(async (outcome) => {
+            if (outcome === 'ready') return
+            const registration = (await navigator.serviceWorker.getRegistration?.()) ?? null
+            if (registration !== null && (registration.active !== null || registration.installing !== null || registration.waiting !== null)) return
+            markServiceWorkerInstallBroken()
+            surfaceBrokenShell()
+          })
+          .catch(() => undefined)
+      }
       // CC-304.1 (#51): an explicit Language selection is recorded at Start —
       // before any worker event — through the job-output seam (applyWithout-
       // History, the transcribe-commit pattern). Never an undoable command.
