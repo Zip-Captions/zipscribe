@@ -381,13 +381,7 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: false,
-    // unit-114 (CC-114.4): `false` (was `{polyfill:false}`) — the runtime
-    // modulepreload `<link>` the helper injects for lazy chunks is a SECOND
-    // request for the same hashed URL; a single poisoned request (stale
-    // chunk) was silently healed by the helper's follow-up import(), so the
-    // chunk failure never reached the app. With preload off, `import()` is
-    // the single request and its rejection surfaces on the self-heal bus.
-    modulePreload: false,
+    modulePreload: { polyfill: false },
     ...(EVAL
       ? {
           rollupOptions: {
