@@ -2,7 +2,7 @@
 status: in_progress
 phase: mvp
 discipline: frontend
-depends_on: [styling-and-export/unit-204-pwa-offline, local-transcribe-engine/unit-06-model-manager]
+depends_on: [styling-and-export/unit-204-pwa-offline, local-transcribe-engine/unit-03-model-manager]
 workflow: default
 mode: AHOTL
 ---
