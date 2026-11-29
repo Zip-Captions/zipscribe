@@ -19,7 +19,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { expectServiceWorkerRegistration, markServiceWorkerInstallBroken } from '../../state/jobs'
 import type { PersistenceService } from '../../state/services/persistence'
 import { getPwaWorkbox } from './register'
-import { subscribeChunkLoadFailure } from './self-heal'
+import { installChunkLoadFailureWatch, subscribeChunkLoadFailure } from './self-heal'
 
 export interface SwUpdateState {
   /** Toast visible: a waiting update the user has not dismissed. */
@@ -50,15 +50,17 @@ export function useSwUpdate(persistence: PersistenceService | undefined): SwUpda
   // unit-114 (CC-114.4): a failed lazy chunk arms the SAME prompt, even
   // without a waiting worker and even mid-save (the settle gate only
   // protects a WORKING app from losing work — a zombie app is the loss).
-  useEffect(
-    () =>
-      subscribeChunkLoadFailure((code) => {
-        setChunkCode((current) => current ?? code)
-        setWaiting(true)
-        setDismissed(false)
-      }),
-    [],
-  )
+  useEffect(() => {
+    // unit-114 (review F-2): the window-level witness reports hashed app
+    // chunks whose request failed outside any in-app catch (the vite
+    // preload helper tolerates modulepreload <link> errors). Idempotent.
+    installChunkLoadFailureWatch()
+    return subscribeChunkLoadFailure((code) => {
+      setChunkCode((current) => current ?? code)
+      setWaiting(true)
+      setDismissed(false)
+    })
+  }, [])
 
   // unit-114 (FR-114.3/FR-114.5, #50-C broken shell): second observer beside
   // the `redundant` listener — workbox-window only re-dispatches events for
