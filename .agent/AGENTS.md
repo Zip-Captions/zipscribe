@@ -2,6 +2,25 @@
 
 Permanent instructions for any agent working in this repo (Claude Code via `.claude/CLAUDE.md`, opencode via `opencode.json` → `instructions`, and every pipeline subagent — builder, test-author, adversary, fixer, reviewer). All agent-facing docs live in `.agent/`; AI-DLC workflow state lives in `.ai-dlc/`. Your job is usually one **unit**: make its Completion Criteria true with all quality gates green, then report.
 
+## Session start / resume protocol (read this before anything else)
+
+If the user asks you to **resume / continue the overnight run** (in any wording), or if
+`docs/overnight-run-state.md` exists and its "Status" line says ACTIVE:
+
+1. Read `docs/overnight-run-state.md` — the canonical, self-updating handoff (current
+   snapshot, exact next steps, standing rules recap, env notes). It is the source of
+   truth for where the run stands; verify its claims against git/GitHub before acting
+   (`git fetch`, `gh pr list --state open`, `gh pr checks <n>`).
+2. Read the tail of `docs/overnight-ledger.md` for the last recorded actions.
+3. Execute the run-state's "Immediate next steps" in order (the plan
+   `docs/ops/overnight-plan-2026-11-27.md` stays authoritative for sequencing/[RULING]s).
+4. Keep the contract: after every step append to the ledger; before parking or ending a
+   session, **rewrite `docs/overnight-run-state.md`** (commit+push it via a small PR like
+   any change) so the next session resumes from disk alone. Never ask the user to
+   restate run context — it all lives in the repo.
+
+If the Status line says COMPLETED/DORMANT, this section is informational only.
+
 ## Working-directory boundary (hard rule, no exceptions)
 
 **Work only inside this repository's working directory.** Never read, write, create, or
