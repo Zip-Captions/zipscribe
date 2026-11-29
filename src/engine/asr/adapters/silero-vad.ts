@@ -41,10 +41,13 @@ export interface OrtSessionLike {
 /** `(modelBytes, sessionOptions) => session` — bound to the bundled ORT. */
 export type OrtSessionFactory = (modelBytes: Uint8Array, sessionOptions?: Record<string, unknown>) => Promise<OrtSessionLike>
 
-/** Same-origin models-fetch mirror (`.cache/models/silero-vad/onnx/model.onnx`). */
-export const SILERO_SAME_ORIGIN_URL = '/.cache/models/silero-vad/onnx/model.onnx'
-/** Pinned fallback (models/ci-registry.json `silero-vad` row — never `main`, FR-03.6). */
-export const SILERO_HF_URL = 'https://huggingface.co/onnx-community/silero-vad/resolve/e71cae966052b992a7eca6b17738916ce0eca4ec/onnx/model.onnx'
+// The URL constants live in `src/engine/model/silero-assets.ts` (unit-206)
+// so the main-thread seeding path and this adapter address the SAME logical
+// cache key without this SDK-importing module reaching the app bundle.
+// Re-exported here unchanged — the worker and existing imports keep their
+// module path.
+export { SILERO_SAME_ORIGIN_URL, SILERO_HF_URL } from '../../model/silero-assets'
+import { SILERO_SAME_ORIGIN_URL, SILERO_HF_URL } from '../../model/silero-assets'
 
 const STATE_ROWS = 2
 const STATE_BATCH = 1

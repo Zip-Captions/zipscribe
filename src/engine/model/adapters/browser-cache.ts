@@ -28,6 +28,7 @@ import { createModelCache, MODEL_CACHE_NAME, sha256Hex } from '../cache'
 import type { CacheLike, ModelCache, ModelCacheDeps } from '../cache'
 import { MODEL_REGISTRY, modelFileUrl } from '../registry'
 import type { ModelSpec } from '../registry'
+import { SILERO_HF_URL, SILERO_SAME_ORIGIN_URL } from '../silero-assets'
 
 /** Path segment the canonical same-origin mirror keys live under. */
 export const MODEL_CACHE_KEY_SEGMENT = '__model-cache__'
@@ -153,6 +154,46 @@ export async function modelSpecPresence(spec: ModelSpec): Promise<boolean> {
  * absent mirror) is a normal outcome, not an error: the pinned-URL
  * `ensureOffline` path remains available to the user.
  */
+const defaultBrowserFetch: NonNullable<ModelCacheDeps['fetchImpl']> = (url, init) => globalThis.fetch(url, init)
+
+/**
+ * Ensure the Silero VAD bytes are in the ONE verified cache under the same
+ * canonical key the ASR worker reads (`matchCached(SILERO_HF_URL, '')`,
+ * `src/workers/asr.worker.ts` `cachedSileroBytes`). unit-206 (FR-206.3,
+ * #71 ENGINE_INTERNAL): Silero is a runtime dependency of every ASR run, so
+ * the panel's caching flow lands it alongside the model rows — otherwise a
+ * "Stored" model still dies offline the moment `createSileroScorer` falls
+ * through to `fetchSileroBytes` (both URLs unreachable offline).
+ *
+ * Same trust model as the worker's own online `cachedOrMirrorSileroBytes`:
+ * presence-only read, same-origin `models:fetch` mirror first (the honest
+ * local source), pinned `resolve/<revision>` URL second (settings.yml
+ * model_hosts — production without a mirror), put under the canonical key
+ * (FR-204.2: no CacheStorage entry points at a model host). `false` is a
+ * best-effort miss (offline/absent mirror), never a thrown failure — the
+ * caller keeps the model-row truth and surfaces the code.
+ */
+export async function ensureSileroCached(cache: ModelCache, fetchImpl: NonNullable<ModelCacheDeps['fetchImpl']> = defaultBrowserFetch): Promise<boolean> {
+  try {
+    if ((await cache.matchCached(SILERO_HF_URL, '')) !== undefined) return true
+  } catch {
+    // presence-only read has nothing to corrupt; a store error is a miss.
+  }
+  for (const url of [SILERO_SAME_ORIGIN_URL, SILERO_HF_URL]) {
+    try {
+      const response = await fetchImpl(url)
+      if (!response.ok) continue
+      const bytes = new Uint8Array(await response.arrayBuffer())
+      if (bytes.byteLength === 0) continue
+      await cache.putCached(SILERO_HF_URL, bytes)
+      return true
+    } catch {
+      // mirror unreachable / offline — try the next source.
+    }
+  }
+  return false
+}
+
 export async function seedSpecFromMirror(cache: ModelCache, spec: ModelSpec): Promise<boolean> {
   const origin = originOf()
   interface Planned {
@@ -171,20 +212,29 @@ export async function seedSpecFromMirror(cache: ModelCache, spec: ModelSpec): Pr
   }
   let fetched: { key: string; bytes: Uint8Array<ArrayBuffer> }[]
   try {
-    fetched = await Promise.all(
-      planned.map(async (entry) => {
-        const response = await globalThis.fetch(entry.mirror)
-        if (!response.ok) throw new Error('MIRROR_MISS')
-        return { key: entry.key, bytes: new Uint8Array(await response.arrayBuffer()) }
-      }),
-    )
+    fetched = (
+      await Promise.all(
+        planned.map(async (entry) => {
+          // Presence-idempotent (CC-206.1 "Remove reverses honestly"): a
+          // Remove of ANOTHER model deletes the shared `runtimeWasm` keys
+          // (unit-03 plans them per spec), which flips this spec's coarse
+          // presence check to false — re-fetching its verified files a
+          // second time would silently undo the storage release the user
+          // just asked for. Only URLs actually missing are fetched.
+          if ((await cache.matchCached(entry.key, '')) !== undefined) return null
+          const response = await globalThis.fetch(entry.mirror)
+          if (!response.ok) throw new Error('MIRROR_MISS')
+          return { key: entry.key, bytes: new Uint8Array(await response.arrayBuffer()) }
+        }),
+      )
+    ).filter((item): item is { key: string; bytes: Uint8Array<ArrayBuffer> } => item !== null)
   } catch {
     return false
   }
-  for (let i = 0; i < fetched.length; i += 1) {
-    const entry = planned[i]
-    const item = fetched[i]
-    if (entry === undefined || item === undefined) return false
+  const fetchedByIndex = new Map(fetched.map((item) => [item.key, item] as const))
+  for (const entry of planned) {
+    const item = fetchedByIndex.get(entry.key)
+    if (item === undefined) continue
     if (entry.sha256 !== undefined) {
       if (entry.bytes !== undefined && item.bytes.byteLength !== entry.bytes) return false
       if ((await sha256Hex(item.bytes)) !== entry.sha256.toLowerCase()) return false
