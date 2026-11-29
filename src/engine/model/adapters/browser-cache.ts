@@ -212,20 +212,29 @@ export async function seedSpecFromMirror(cache: ModelCache, spec: ModelSpec): Pr
   }
   let fetched: { key: string; bytes: Uint8Array<ArrayBuffer> }[]
   try {
-    fetched = await Promise.all(
-      planned.map(async (entry) => {
-        const response = await globalThis.fetch(entry.mirror)
-        if (!response.ok) throw new Error('MIRROR_MISS')
-        return { key: entry.key, bytes: new Uint8Array(await response.arrayBuffer()) }
-      }),
-    )
+    fetched = (
+      await Promise.all(
+        planned.map(async (entry) => {
+          // Presence-idempotent (CC-206.1 "Remove reverses honestly"): a
+          // Remove of ANOTHER model deletes the shared `runtimeWasm` keys
+          // (unit-03 plans them per spec), which flips this spec's coarse
+          // presence check to false — re-fetching its verified files a
+          // second time would silently undo the storage release the user
+          // just asked for. Only URLs actually missing are fetched.
+          if ((await cache.matchCached(entry.key, '')) !== undefined) return null
+          const response = await globalThis.fetch(entry.mirror)
+          if (!response.ok) throw new Error('MIRROR_MISS')
+          return { key: entry.key, bytes: new Uint8Array(await response.arrayBuffer()) }
+        }),
+      )
+    ).filter((item): item is { key: string; bytes: Uint8Array<ArrayBuffer> } => item !== null)
   } catch {
     return false
   }
-  for (let i = 0; i < fetched.length; i += 1) {
-    const entry = planned[i]
-    const item = fetched[i]
-    if (entry === undefined || item === undefined) return false
+  const fetchedByIndex = new Map(fetched.map((item, index) => [item.key, item] as const))
+  for (const entry of planned) {
+    const item = fetchedByIndex.get(entry.key)
+    if (item === undefined) continue
     if (entry.sha256 !== undefined) {
       if (entry.bytes !== undefined && item.bytes.byteLength !== entry.bytes) return false
       if ((await sha256Hex(item.bytes)) !== entry.sha256.toLowerCase()) return false

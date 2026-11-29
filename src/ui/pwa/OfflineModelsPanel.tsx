@@ -190,13 +190,20 @@ export function OfflineModelsPanel({ modelCache, persistenceDeps, onClose }: Off
       void modelCache.listCached().then((list) => {
         if (!cancelled) setEntries(list)
       })
+      // The estimate is polled, not mount-frozen (CC-206.1/CC-206.4: the
+      // storage-estimate half of the truth triangle must CONVERGE — a
+      // Remove has to be visible in the line while the panel is open,
+      // and navigator.storage.estimate can serve a slightly stale value
+      // to a single mount-time read).
+      void persistenceDeps.estimateStorage().then((value) => {
+        if (!cancelled) setEstimate(value)
+      })
     }
     void mirrorSeedable(modelCache).then(refresh)
-    void persistenceDeps.estimateStorage().then((value) => {
-      if (!cancelled) setEstimate(value)
-    })
+    const ticker = globalThis.setInterval(refresh, 2000)
     return () => {
       cancelled = true
+      globalThis.clearInterval(ticker)
     }
   }, [modelCache, persistenceDeps])
 
