@@ -141,11 +141,14 @@ export function useSwUpdate(persistence: PersistenceService | undefined): SwUpda
       // the stale/chunk-poisoned shell. An update swap redundants the OLD
       // worker AFTER the new one controls (controller non-null) — that is
       // healthy and must not mark. Only "nothing ever controlled" is broken.
-      void navigator.serviceWorker?.getRegistration?.().then((registration) => {
-        if (registration !== null && registration !== undefined && registration.active !== null) return
-        if (navigator.serviceWorker.controller !== null) return
-        markServiceWorkerInstallBroken()
-      }).catch(() => undefined)
+      void navigator.serviceWorker
+        ?.getRegistration?.()
+        .then((registration) => {
+          if (registration !== null && registration !== undefined && registration.active !== null) return
+          if (navigator.serviceWorker.controller !== null) return
+          markServiceWorkerInstallBroken()
+        })
+        .catch(() => undefined)
     }
     workbox.addEventListener('waiting', onWaiting)
     workbox.addEventListener('controlling', onControlling)
