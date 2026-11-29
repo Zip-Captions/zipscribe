@@ -731,13 +731,16 @@ export function Workbench(props: WorkbenchProps): ReactNode {
   // backdrop close flows through ShortcutsOverlay's onClose.
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [toastCodes, setToastCodes] = useState<readonly string[] | null>(null)
-  // FR-206.4 (unit-206, #71 defect 3 — the #65 family): a failed JOB is
-  // announced like every other rejection — a HUMAN-worded primary line with
-  // the frozen CODE only in the secondary detail line (the Toast contract
-  // pinned by the unit-111/112 acceptance). The status-bar `job-error` code
-  // stays exactly as frozen; the toast is the never-silent half (role=alert).
-  // Edge-triggered per code: one toast per failure, never a re-fire on every
-  // store tick, re-armed when the error slot clears (the next job start).
+  // FR-206.4 (unit-206, #71 defect 3 — the #65 family): the OFFLINE/uncached
+  // transcribe fast-fail is announced like every other rejection — a
+  // HUMAN-worded primary line with the frozen CODE only in the secondary
+  // detail line (the Toast contract pinned by the unit-111/112 acceptance).
+  // The status-bar `job-error` code stays exactly as frozen; the toast is the
+  // never-silent half (role=alert). Scoped to the offline codes ONLY: other
+  // job failures keep their existing surfaces (the intake drop path owns its
+  // toast — an unconditional job-error announcement stole it, CC-109.2).
+  // Edge-triggered per code: one toast per failure, re-armed when the error
+  // slot clears (the next job start).
   const jobErrorCode = jobsState.error?.code ?? null
   const lastJobToastRef = useRef<string | null>(null)
   useEffect(() => {
@@ -745,6 +748,7 @@ export function Workbench(props: WorkbenchProps): ReactNode {
       lastJobToastRef.current = null
       return
     }
+    if (jobErrorCode !== 'NETWORK') return
     if (jobErrorCode === lastJobToastRef.current) return
     lastJobToastRef.current = jobErrorCode
     setToastCodes([jobErrorCode])
