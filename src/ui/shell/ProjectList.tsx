@@ -23,6 +23,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { ReactNode } from 'react'
 import type { LoadedProject, PersistenceService, PersistenceTimers, ProjectRow, RelinkField, StorageEstimateView } from '../../state/services/persistence'
+import { createBlankProject } from '../../state/services/persistence'
 import type { EditorStore } from '../../state/generated/contract-types'
 import { MediaIntakeButton } from './MediaIntakeButton'
 
@@ -51,6 +52,28 @@ export interface ProjectListProps {
    * the list renders byte-identically to unit-106.
    */
   onMediaFiles?: (files: File[]) => void
+  /**
+   * unit-113 EXTENDS (additive/optional, FR-113.3 #58): after `createProjectRow`
+   * the list hands the caller the fresh blank row so the workspace ACTIVATES
+   * (header, asset card empty-state, stage reset — the #58 stale-header
+   * family). Absent, the button keeps the unit-106 row-only behavior.
+   */
+  onNewProject?: (projectId: string, loaded: LoadedProject) => void
+  /**
+   * unit-113 EXTENDS (additive/optional, FR-113.5 #70): the interrupted banner's
+   * resume/restart affordance — the caller routes back into transcription for
+   * that project (the banner ALWAYS renders the button; without this seam the
+   * click simply re-opens, which is still an honest route into Transcribe).
+   */
+  onRestartTranscription?: (projectId: string) => void
+  /**
+   * unit-113 EXTENDS (additive/optional, FR-113.3 #58): fired SYNCHRONOUSLY
+   * at click (before the row-creation await) so the composition root can
+   * claim the next intake reply for the blank row being created — the
+   * click→drop race (a drop dispatched while `createProjectRow` is still in
+   * flight would otherwise probe against the previous project).
+   */
+  onNewProjectPending?: () => void
 }
 
 /** Toast-undoable delete window (US-2.4.3 product rule) on the injected timers. */
@@ -80,7 +103,7 @@ function humanizeBytes(bytes: number): string {
 type PendingDelete = { id: string; handle: { commit(): Promise<void>; undo(): void } }
 
 export function ProjectList(props: ProjectListProps): ReactNode {
-  const { persistence, onOpen, editor, relinkMismatch = null, onRelinkKeep, onRelinkReplace, onMediaFiles } = props
+  const { persistence, onOpen, editor, relinkMismatch = null, onRelinkKeep, onRelinkReplace, onMediaFiles, onNewProject, onRestartTranscription, onNewProjectPending } = props
   const timers = props.timers ?? DEFAULT_TIMERS
   const [rows, setRows] = useState<readonly ProjectRow[]>([])
   const [estimate, setEstimate] = useState<StorageEstimateView | null>(null)
@@ -182,6 +205,19 @@ export function ProjectList(props: ProjectListProps): ReactNode {
       {opened?.loaded?.project.transcription === 'partial' && (
         <div data-testid="interrupted-transcription" role="status" className="ws-interrupted-transcription">
           {`Transcription was interrupted — ${String(opened.loaded.project.blocks.length)} blocks kept.`}
+          {/* unit-113 (FR-113.5 #70): the coded status must not be a dead end —
+              re-open + route the caller's transcribe entry for this project. */}
+          <button
+            type="button"
+            data-testid="interrupted-restart-button"
+            className="ws-button"
+            onClick={() => {
+              handleOpen(opened.id)
+              onRestartTranscription?.(opened.id)
+            }}
+          >
+            Re-run transcription
+          </button>
         </div>
       )}
       {opened?.loaded?.readOnly === true && (
@@ -244,9 +280,17 @@ export function ProjectList(props: ProjectListProps): ReactNode {
         data-testid="new-project-button"
         className="ws-button ws-button-primary"
         onClick={() => {
+          onNewProjectPending?.()
           void persistence
             .createProjectRow(NEW_PROJECT_NAME)
-            .then(refresh)
+            .then((id) => {
+              // FR-113.3 (#58): activate SYNCHRONOUSLY with the locally built
+              // blank (never an await-in-the-click-path — the frozen drop-on-
+              // New race would otherwise intake against the previous
+              // project and spawn a sibling row).
+              onNewProject?.(id, { project: createBlankProject(id, NEW_PROJECT_NAME, Date.now()), peaks: null, panelState: null, readOnly: false })
+              refresh()
+            })
             .catch(() => undefined)
         }}
       >

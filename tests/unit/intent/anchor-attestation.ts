@@ -63,4 +63,11 @@ export const CLOSURE_ANCHOR_AUTHORIZED_MODS: readonly string[] = [
   'tests/unit/intent/styling-and-export-anchor.test.ts',
   'tests/unit/intent/caption-translation-anchor.test.ts',
   'tests/unit/intent/anchor-attestation.ts',
+  // unit-113 (brief adjudicate-or-disclose authorization): the unit-110
+  // positive anchor resolve-gated with the sibling pattern (24d4342) —
+  // branches cut after unit-110 landed carry its additions BELOW the merge
+  // base, making the unconditioned unit-110-regex leg guaranteed-red there.
+  // Digest and offender legs untouched; liveness attested by the branch's
+  // own non-empty diff or the shared Tier-B predicate (never vacuous).
+  'tests/unit/transcript/qc-engine-frozen-anchor.test.ts',
 ]

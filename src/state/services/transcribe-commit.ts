@@ -36,6 +36,20 @@ export interface TranscribeCommitService {
   dispose(): void
 }
 
+/**
+ * EXTENDS (unit-113, additive/optional — FR-113.5): `onCommit` is notified
+ * with the block count of EVERY frontier/flush batch that actually committed,
+ * so the composition root can drive the autosave through the existing
+ * persistence contract (the 2 s debounce alone starves under a continuous
+ * commit stream — the measured #70 loss). Absent, the service is byte-
+ * identical to the frozen unit-108 surface.
+ */
+export interface TranscribeCommitDeps {
+  jobs: JobsStore
+  editorApp: EditorApp
+  onCommit?: (committedBlocks: number) => void
+}
+
 /** The single speaker ASR-committed blocks get until diarize frames land (unit-108 Boundaries). */
 const ASR_SPEAKER: Speaker = { id: 'SPK_1', label: 'Speaker 1', color: '#4c8dff' }
 
@@ -67,15 +81,16 @@ interface ActiveCommit {
   replaced: boolean
 }
 
-export function createTranscribeCommitService(deps: { jobs: JobsStore; editorApp: EditorApp }): TranscribeCommitService {
+export function createTranscribeCommitService(deps: TranscribeCommitDeps): TranscribeCommitService {
   const { jobs, editorApp } = deps
   let active: ActiveCommit | null = null
 
   /** The frozen store correlation rule re-applied at tap time. */
   const isLive = (jobId: string): boolean => jobs.getState().running?.jobId === jobId
 
-  function commitSegments(segments: readonly RawSegment[]): void {
-    if (active === null) return
+  function commitSegments(segments: readonly RawSegment[]): number {
+    if (active === null) return 0
+    let committedCount = 0
     const dispatchBatch = (batch: readonly RawSegment[]): boolean => {
       if (active === null) return false
       const blocks = batch.map(toBlock)
@@ -85,13 +100,17 @@ export function createTranscribeCommitService(deps: { jobs: JobsStore; editorApp
     }
     if (dispatchBatch(segments)) {
       for (const segment of segments) active.committed.add(segmentKey(segment))
-      return
+      return segments.length
     }
     // A poisoned batch (e.g. one malformed segment): commit one by one,
     // skipping rejects — a single bad row never blocks the stream.
     for (const segment of segments) {
-      if (dispatchBatch([segment])) active.committed.add(segmentKey(segment))
+      if (dispatchBatch([segment])) {
+        active.committed.add(segmentKey(segment))
+        committedCount += 1
+      }
     }
+    return committedCount
   }
 
   function commitEligible(flush: boolean): void {
@@ -99,7 +118,12 @@ export function createTranscribeCommitService(deps: { jobs: JobsStore; editorApp
     const frontier = flush ? Number.POSITIVE_INFINITY : active.frontier
     const committed = active.committed
     const fresh = active.received.filter((segment) => segment.end <= frontier && !committed.has(segmentKey(segment)))
-    commitSegments(fresh)
+    const committedCount = commitSegments(fresh)
+    // FR-113.5 (unit-113, additive): a progress-frontier commit IS a durable
+    // change — the host may persist it (the internal autosave debounce alone
+    // starves under a continuous commit stream; the save itself rides the
+    // existing FR-106.2 machine, invoked externally by the host).
+    if (committedCount > 0) deps.onCommit?.(committedCount)
   }
 
   const unsubscribeTap = jobs.onEngineEvent((event) => {

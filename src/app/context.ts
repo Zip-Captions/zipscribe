@@ -12,6 +12,7 @@
 import { createJobsStore } from '../state/jobs'
 import type { JobsStore } from '../state/jobs'
 import type { ProjectStore } from '../state/project'
+import { buildProjectFromAsset } from '../state/project'
 import { createSettingsStore } from '../state/settings'
 import type { SettingsStore } from '../state/settings'
 import { createIntakeService } from '../state/services/intake'
@@ -25,13 +26,13 @@ import type { TranslationEngine } from '../engine/translate/engine'
 import type { WorkerEnginePort } from '../state/services/engine-port'
 import { createTranscribeCommitService } from '../state/services/transcribe-commit'
 import type { TranscribeCommitService } from '../state/services/transcribe-commit'
-import { createPersistenceService } from '../state/services/persistence'
-import type { LoadedProject, PanelState, PersistenceDeps, PersistenceService, RelinkOutcome } from '../state/services/persistence'
+import { createPersistenceService, isBlankMediaAsset } from '../state/services/persistence'
+import type { LastOpenedStore, LoadedProject, PanelState, PersistenceDeps, PersistenceService, RelinkOutcome } from '../state/services/persistence'
 import { createExportService } from '../state/services/export'
 import type { ExportService } from '../state/services/export'
 import { createExportWorkerPort } from '../state/services/export-worker-port'
 import { newJobId } from '../state/ids'
-import type { MediaFingerprint } from '../engine/model'
+import type { MediaAsset, MediaFingerprint } from '../engine/model'
 import { createEditorApp } from '../state/history'
 import type { EditorApp } from '../state/history'
 import { DEFAULT_COMMAND_DEPS } from '../state/commands'
@@ -104,6 +105,20 @@ export interface AppContext {
   setSourceBlob(projectId: string, blob: Blob): Promise<void>
   /** FR-106.5: apply a loaded reopen context (editor load, history reset, panel restore, blob-cache attach). */
   applyLoadedProject(loaded: LoadedProject): void
+  /**
+   * FR-113.1 (unit-113): boot restore of the LAST-OPENED project — reads the
+   * persistence pointer and opens the row through the same FR-106.5 seam.
+   * Deliberately does NOT run the FR-106.4 picker relink (a boot must never
+   * pop a file picker — the silent blob-cache attach already rode
+   * `applyLoadedProject`); `mediaAttached` reports whether the row's own
+   * bytes reached the stage, and the App maps `false` on a media project to
+   * the honest locate-media prompt (the #57 'no-handle' branch). Resolves
+   * null when there is no pointer, the row is gone (pointer dropped), or a
+   * project is already active. Inert under `?ziptest=1` (the bridge suites
+   * own their own project state — the FR-204.2 precedent for flag-gating
+   * composition behavior).
+   */
+  restoreLastOpened(): Promise<{ projectId: string; mediaAttached: boolean } | null>
   /** FR-106.4: post-open relink; a 'silent' outcome attaches the file (stage + blob cache). */
   relinkAfterOpen(projectId: string): Promise<RelinkOutcome>
   /** CC-106.4 keep-or-replace "replace": picker → probe → storeMediaHandle + cacheMediaBlob + attach. True when replaced. */
@@ -119,6 +134,15 @@ export interface AppContext {
    * of streamed `job:segments` into project blocks). Wired once here; the
    * Transcript itself never commits (frozen FR-104.6).
    */
+  /**
+   * unit-113 EXTENDS (FR-113.3 #58): the New-project click→drop race gate —
+   * `beginNewProjectClaim` is fired AT CLICK (before the row-creation await);
+   * probe replies that land before activation park and are applied onto the
+   * blank row by `settleNewProjectClaim` (the activation's id). An unsettled
+   * claim falls back to the plain createProject (honest, bounded).
+   */
+  beginNewProjectClaim(): void
+  settleNewProjectClaim(projectId: string): void
   transcribeCommit: TranscribeCommitService
   /**
    * FR-204.4 (unit-204): the verified model cache (unit-03 doctrine, browser
@@ -202,6 +226,74 @@ async function openProductionFilePicker(): Promise<File | null> {
       reject(error instanceof Error ? error : new Error('PICKER_UNAVAILABLE'))
     }
   })
+}
+
+/**
+ * FR-113.1 (unit-113): the last-opened pointer store (localStorage — opaque
+ * project ids only, SECURITY-03-clean). A hostile/blocked storage degrades to
+ * undefined → the pointer API is inert and boot simply lands on the first-run
+ * drop-zone (the honest no-last-project state).
+ */
+function createLocalStorageLastOpened(): LastOpenedStore | undefined {
+  const ls = (globalThis as { localStorage?: Storage }).localStorage
+  if (ls === undefined || typeof ls.getItem !== 'function') return undefined
+  return {
+    getItem: (key) => {
+      try {
+        return ls.getItem(key)
+      } catch {
+        return null
+      }
+    },
+    setItem: (key, value) => {
+      ls.setItem(key, value)
+    },
+    removeItem: (key) => {
+      ls.removeItem(key)
+    },
+  }
+}
+
+/** The Transcript's virtualized scroll container (Transcript.tsx, frozen DOM). */
+function transcriptScrollElement(): HTMLElement | null {
+  if (typeof document === 'undefined') return null
+  return document.querySelector('[data-testid="transcript-root"]')
+}
+
+/**
+ * FR-113.3 (unit-113, #58 family): restore the transcript scroll AFTER the
+ * virtualizer has measured its rows — pin the offset on animation frames
+ * (bounded ~4 s) and HOLD it across re-measure frames (row auto-measure +
+ * `document.fonts.ready` legitimately reflow the list and can reset the
+ * offset right after it lands); settle once it has stayed on target.
+ */
+function restoreTranscriptScroll(offset: number, deadlineFrames = 240): void {
+  if (offset <= 0) return
+  let frames = 0
+  let stable = 0
+  const attempt = (): void => {
+    frames += 1
+    const element = transcriptScrollElement()
+    if (element !== null) {
+      const max = element.scrollHeight - element.clientHeight
+      if (max > 0) {
+        const target = Math.min(offset, max)
+        if (Math.abs(element.scrollTop - target) <= 1) {
+          stable += 1
+          if (stable >= 12) return
+        } else {
+          stable = 0
+          element.scrollTop = target
+        }
+      } else {
+        stable = 0
+      }
+    }
+    if (frames >= deadlineFrames) return
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(attempt)
+    else setTimeout(attempt, 16)
+  }
+  attempt()
 }
 
 export interface AppContextOptions {
@@ -407,6 +499,11 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
     openFilePicker: openProductionFilePicker,
     document: typeof globalThis.document === 'undefined' ? undefined : globalThis.document,
     onError: () => undefined,
+    // FR-113.1: boot restore is PRODUCTION behavior. `?ziptest=1` keeps the
+    // pointer inert (frozen bridge/offline suites drive their own project
+    // state and assume the first-run landing — FR-204.2 flag-gating
+    // precedent).
+    lastOpenedStore: ziptest ? undefined : createLocalStorageLastOpened(),
   }
   const persistence = createPersistenceService(persistenceDeps)
 
@@ -427,6 +524,7 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
       transcribe: { language: snapshot.transcribe.language, modelId: snapshot.transcribe.modelId, diarize: snapshot.transcribe.diarize },
       lastPlayhead: editor.playhead,
       selection: editor.selection,
+      transcriptScroll: userScrollValue,
     }
   })
   // PEAKS-HONESTY (slice D): PeaksData is not plumbed into any state slice
@@ -439,6 +537,44 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
   // from boot. A failed open (private mode, no IDB) is the service's coded
   // DB_OPEN_FAILED — never a boot failure, never a console line.
   void persistence.open().catch(() => undefined)
+
+  // FR-113.3 (unit-113): the transcript scroll is REOPEN-CONTEXT state
+  // (`panelState.transcriptScroll`) — an idle scroll bump re-arms the save
+  // window so the position survives a reload even when the last PROJECT
+  // edit predated the scroll (the CC-113.1 timing family). Scroll events do
+  // not bubble → capture-phase document listener, testid-filtered, inert
+  // under `?ziptest=1`.
+  if (!ziptest && typeof globalThis.document !== 'undefined') {
+    globalThis.document.addEventListener(
+      'scroll',
+      (event) => {
+        const target = event.target as HTMLElement | null
+        if (target === null || typeof target.getAttribute !== 'function') return
+        if (target.getAttribute('data-testid') !== 'transcript-root') return
+        const v = target.scrollTop
+        const now = Date.now()
+        // A lone jump-to-zero long after the last activity is a LAYOUT
+        // artifact (re-measure/collapse clamping the box), not the user
+        // scrolling home — keep the remembered value. Consecutive events
+        // (<1.2 s apart) always track the element exactly.
+        if (v > 0 || now - userScrollAt >= 1_200) {
+          userScrollValue = v
+          userScrollAt = now
+        }
+        persistence.notePanelActivity?.()
+        if (scrollSaveTimer !== null) clearTimeout(scrollSaveTimer)
+        scrollSaveTimer = setTimeout(() => {
+          scrollSaveTimer = null
+          void persistence.saveNow('idle').catch(() => undefined)
+        }, 350)
+      },
+      { capture: true, passive: true },
+    )
+  }
+
+  let userScrollValue = 0
+  let userScrollAt = 0
+  let scrollSaveTimer: ReturnType<typeof setTimeout> | null = null
 
   const sourceBlobs = new Map<string, Blob>()
 
@@ -459,9 +595,24 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
     await persistence.cacheMediaBlob(projectId, blob)
   }
 
+  // The object URL currently owned by the stage (only URLs WE created are
+  // revoked — unit-113 #59 hygiene: a project switch must not leak the old
+  // blob's URL alongside the new one).
+  let managedObjectUrl: string | null = null
+
   function attachObjectUrl(blobOrFile: Blob): void {
     try {
-      stage.setMediaSource(URL.createObjectURL(blobOrFile))
+      const url = URL.createObjectURL(blobOrFile)
+      const previous = managedObjectUrl
+      managedObjectUrl = url
+      if (previous !== null && previous !== url) {
+        try {
+          URL.revokeObjectURL(previous)
+        } catch {
+          /* already revoked by the host — nothing to do */
+        }
+      }
+      stage.setMediaSource(url)
     } catch {
       // Preview stays closed (coded stage-notice path); persistence unaffected.
     }
@@ -474,16 +625,68 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
     // no history step); a cached blob restores the media without re-upload.
     editorApp.project.loadProject?.(loaded.project)
     editorApp.history.clear()
-    if (loaded.panelState !== null) {
+    userScrollValue = 0
+    userScrollAt = 0
+    // A blank row's stored panelState (if any) is whatever the editor held
+    // when the row was CREATED — never a reopen context for a fresh
+    // workspace (FR-113.3: blank opens are new workspaces).
+    if (loaded.panelState !== null && !isBlankMediaAsset(loaded.project.asset)) {
       editorApp.editor.setPlayhead(loaded.panelState.lastPlayhead)
       if (loaded.panelState.selection !== null) editorApp.editor.setSelection(loaded.panelState.selection)
+      restoreTranscriptScroll(loaded.panelState.transcriptScroll ?? 0)
+    } else {
+      // FR-113.3 (unit-113, #58): no reopen context = a NEW workspace — the
+      // playhead/selection must never survive from the previous project.
+      editorApp.editor.setPlayhead(0)
+      editorApp.editor.setSelection({ anchorBlockId: null, focusBlockId: null })
     }
+    // FR-113.4 (unit-113, #59): a project switch first DETACHES the stage —
+    // the next source resolves from THIS project's own blob-cache line,
+    // never left over from whatever was displayed before (id-guarded below).
+    stage.setMediaSource(null)
+    if (managedObjectUrl !== null) {
+      try {
+        URL.revokeObjectURL(managedObjectUrl)
+      } catch {
+        /* already revoked — nothing to do */
+      }
+    }
+    managedObjectUrl = null
+    if (isBlankMediaAsset(loaded.project.asset)) return
+    const projectId = loaded.project.id
     void persistence
-      .getMediaBlob(loaded.project.id)
+      .getMediaBlob(projectId)
       .then((blob) => {
-        if (blob !== null) attachObjectUrl(blob)
+        if (blob === null) return
+        // A fast double-open must not attach the superseded row's bytes.
+        if (editorApp.project.getState().project?.id !== projectId) return
+        attachObjectUrl(blob)
       })
       .catch(() => undefined)
+    if (!ziptest) void persistence.rememberLastOpened?.(projectId).catch(() => undefined)
+  }
+
+  async function restoreLastOpened(): Promise<{ projectId: string; mediaAttached: boolean } | null> {
+    if (ziptest) return null
+    // Anything already active (launch-queue deep link, eager open) wins.
+    if (editorApp.project.getState().project !== null) return null
+    const id = (await persistence.getLastOpened?.()) ?? null
+    if (id === null) return null
+    const loaded = await persistence.openProject(id)
+    if (loaded === null) {
+      // Row gone (purged elsewhere): honest first-run landing, pointer dropped.
+      await persistence.forgetLastOpened?.(id).catch(() => undefined)
+      return null
+    }
+    const blob = isBlankMediaAsset(loaded.project.asset) ? null : await persistence.getMediaBlob(id)
+    applyLoadedProject(loaded)
+    if (isBlankMediaAsset(loaded.project.asset)) return { projectId: id, mediaAttached: true }
+    // Attach the row's own bytes BEFORE the first post-load render: the
+    // stage (and the transcript box it shares the column with) then mounts
+    // in the SAME posture as a live intake session — reopen = continue, not
+    // a relayout from scratch (FR-113.1 fidelity, #58 family).
+    if (blob !== null) attachObjectUrl(blob)
+    return { projectId: id, mediaAttached: blob !== null }
   }
 
   async function relinkAfterOpen(projectId: string): Promise<RelinkOutcome> {
@@ -548,6 +751,11 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
   // (SECURITY-03-safe object identity, never a file name) bound to its probe
   // jobId, published to the stage when the `media:probed` reply lands.
   const previewUrlByProbeJobId = new Map<string, string>()
+  // FR-113.2 (unit-113, #57): the bytes behind the probe, keyed to the same
+  // jobId — when the reply lands they become the NEW project's own blob-cache
+  // line, so a post-reload reopen auto-attaches instead of dying at
+  // getMediaBlob → null with no handle to relink from.
+  const fileByProbeJobId = new Map<string, File>()
 
   // Swappable seam (unit-112, FR-112.1): the default is the REAL engine
   // importer — extension+content sniff and parsing through the same dynamic-
@@ -555,15 +763,77 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
   // the initial JS graph, CC-112.7). The ziptest bridge can still swap in a
   // canned importer via `setCaptionImportOverride`.
   let importService: ImportCaptionsService = createEngineImportCaptionsService()
+  // FR-113.3 (unit-113, #58): the intake's project port FILLS an activated
+  // EMPTY (blank) row instead of spawning a sibling the header doesn't show
+  // — identity + name ride the row (the user pressed New; media doesn't
+  // rename the project), the asset/blocks ride the probe. Non-blank currents
+  // fall through to the frozen createProject byte-for-byte. A composition-
+  // root wrapper because `src/state/services/intake.ts` is CC-112.7 digest-
+  // frozen — the claim lives where the composition is allowed to change.
+  // FR-113.3 (unit-113, #58): the New-project click→drop race — the click's
+  // `createProjectRow` is an IDB round trip; a drop dispatched in that
+  // window probes against the PREVIOUS (non-blank) current. While a claim is
+  // live the wrapper PARKS such replies and applies them onto the blank row
+  // once activation lands (settleNewProjectClaim); a claim that never
+  // settles falls back to the plain createProject (honest, bounded).
+  let newClaimUntil = 0
+  let parkedProbe: { asset: MediaAsset; captionImport: CaptionImportResult | undefined } | null = null
+  function fillBlank(currentId: string, name: string, asset: MediaAsset, captionImport: CaptionImportResult | undefined): void {
+    const now = Date.now()
+    const built = buildProjectFromAsset(asset, captionImport, now)
+    editorApp.project.loadProject?.({ ...built, id: currentId, name, updatedAt: now })
+  }
+  function beginNewProjectClaim(): void {
+    parkedProbe = null
+    newClaimUntil = Date.now() + 5_000
+  }
+  function settleNewProjectClaim(projectId: string): void {
+    newClaimUntil = 0
+    if (parkedProbe === null) return
+    const parked = parkedProbe
+    parkedProbe = null
+    const current = editorApp.project.getState().project
+    if (current !== null && current.id === projectId && isBlankMediaAsset(current.asset)) {
+      fillBlank(projectId, current.name, parked.asset, parked.captionImport)
+      return
+    }
+    editorApp.project.createProject(parked.asset, parked.captionImport)
+  }
+  const intakeProjectPort: ProjectStore = {
+    getState: () => editorApp.project.getState(),
+    subscribe: (listener) => editorApp.project.subscribe(listener),
+    createProject: (asset, captionImport) => {
+      const current = editorApp.project.getState().project
+      if (current !== null && isBlankMediaAsset(current.asset)) {
+        fillBlank(current.id, current.name, asset, captionImport)
+        return
+      }
+      if (Date.now() < newClaimUntil) {
+        const parked = { asset, captionImport }
+        parkedProbe = parked
+        window.setTimeout(() => {
+          if (parkedProbe !== parked) return
+          parkedProbe = null
+          editorApp.project.createProject(asset, captionImport)
+        }, 4_000)
+        return
+      }
+      editorApp.project.createProject(asset, captionImport)
+    },
+    hasBlocks: () => editorApp.project.hasBlocks(),
+    setProjectName: (name) => editorApp.project.setProjectName(name),
+    loadProject: editorApp.project.loadProject === undefined ? undefined : (project) => editorApp.project.loadProject?.(project),
+  }
   const intake = createIntakeService({
     engine,
     jobs,
-    project: editorApp.project,
+    project: intakeProjectPort,
     importService: {
       sniff: (file) => importService.sniff(file),
       importCaptions: (file) => importService.importCaptions(file),
     },
     onMediaProbe: (file, jobId) => {
+      fileByProbeJobId.set(jobId, file)
       try {
         previewUrlByProbeJobId.set(jobId, URL.createObjectURL(file))
       } catch {
@@ -583,10 +853,68 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
   // the production wiring (unit-102's scripted fake stays the test double).
   const exportService = createExportService({ engine: createExportWorkerPort(), newJobId })
 
+  // FR-113.5 (unit-113, #70): progress-frontier commits ARE durable user
+  // changes — the save rides the existing FR-106.2 machine EXTERNALLY (the
+  // 2 s debounce alone starves under a continuous commit stream — the
+  // measured row loss). At most one save in flight, ≥ ~750 ms apart; the
+  // service's own visibilitychange/pagehide flushes own the tail.
+  let frontierSaveInFlight = false
+  let frontierSaveQueued = false
+  let lastFrontierSaveAt = 0
+  function scheduleFrontierSave(): void {
+    if (frontierSaveInFlight) {
+      frontierSaveQueued = true
+      return
+    }
+    const fire = (): void => {
+      frontierSaveInFlight = true
+      lastFrontierSaveAt = Date.now()
+      void persistence.saveNow('idle').finally(() => {
+        frontierSaveInFlight = false
+        if (frontierSaveQueued) {
+          frontierSaveQueued = false
+          scheduleFrontierSave()
+        }
+      })
+    }
+    const wait = Math.max(0, 750 - (Date.now() - lastFrontierSaveAt))
+    if (wait === 0) fire()
+    else window.setTimeout(fire, wait)
+  }
+
   // FR-108.1 (unit-108): the ONE stream-commit bridge. It taps raw engine
   // events through the jobs store (fired before the slice folds them) and
   // subscribes for the start/cancel transitions — never a Transcript concern.
-  const transcribeCommit = createTranscribeCommitService({ jobs, editorApp })
+  const transcribeCommit = createTranscribeCommitService({ jobs, editorApp, onCommit: ziptest ? undefined : scheduleFrontierSave })
+
+  // FR-113.5 (unit-113): the interrupted-job marker rides JOB OUTPUT, never
+  // an undo step (applyWithoutHistory — the unit-304 #66 ruling): 'partial'
+  // at transcribe start, 'complete' only on the job's own done; error/cancel
+  // LEAVES 'partial' (honest: rows are kept, the job is not finished).
+  // Gated production-side (the ziptest bridge suites drive their own jobs
+  // slices with scripted fakes — same flag doctrine as the pointer).
+  if (!ziptest) {
+    let markerJobId: string | null = null
+    jobs.subscribe(() => {
+      const running = jobs.getState().running
+      if (running !== null && running.kind === 'transcribe' && markerJobId !== running.jobId) {
+        markerJobId = running.jobId
+        editorApp.applyWithoutHistory((draft) => {
+          if (draft.project !== null && draft.project.transcription !== 'partial') draft.project.transcription = 'partial'
+        })
+      }
+    })
+    jobs.onEngineEvent((event) => {
+      if (event.t === 'job:done' && markerJobId === event.jobId) {
+        markerJobId = null
+        editorApp.applyWithoutHistory((draft) => {
+          if (draft.project !== null) draft.project.transcription = 'complete'
+        })
+      } else if (event.t === 'job:error' && markerJobId === event.jobId) {
+        markerJobId = null
+      }
+    })
+  }
 
   engine.onMediaEvent((event) => {
     if (event.t !== 'media:probed') return
@@ -596,6 +924,21 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
     const url = previewUrlByProbeJobId.get(event.jobId) ?? null
     previewUrlByProbeJobId.delete(event.jobId)
     stage.setMediaSource(url)
+    const file = fileByProbeJobId.get(event.jobId) ?? null
+    fileByProbeJobId.delete(event.jobId)
+    if (file === null || ziptest) return
+    // FR-113.2/FR-113.1 (unit-113, #57): the bytes behind a REAL intake
+    // become THIS project's own blob-cache line (keyed by project id —
+    // reopen auto-attaches; never a session-wide "last drop") and the
+    // project becomes the boot pointer. Asset matching guards attribution
+    // against a stale current project.
+    const current = editorApp.project.getState().project
+    if (current === null || isBlankMediaAsset(current.asset)) return
+    const same = current.asset.name === event.asset.name && current.asset.duration === event.asset.duration && current.asset.fingerprint.size === event.asset.fingerprint.size
+    if (!same) return
+    const projectId = current.id
+    void setSourceBlob(projectId, file).catch(() => undefined)
+    void persistence.rememberLastOpened?.(projectId).catch(() => undefined)
   })
 
   void probeDeviceCapability()
@@ -629,8 +972,11 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
     getSourceBlob,
     setSourceBlob,
     transcribeCommit,
+    beginNewProjectClaim,
+    settleNewProjectClaim,
     modelCache,
     applyLoadedProject,
+    restoreLastOpened,
     relinkAfterOpen,
     replaceRelinkedMedia,
     importAndOpenProjectFile,
