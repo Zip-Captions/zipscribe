@@ -1,5 +1,5 @@
 ---
-status: pending
+status: in_progress
 phase: mvp
 discipline: frontend
 depends_on: [caption-studio-ui/unit-102-editor-core-playback, styling-and-export/unit-206-offline-model-availability]
