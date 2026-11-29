@@ -857,6 +857,12 @@ export function Workbench(props: WorkbenchProps): ReactNode {
   // (US-3.2.3 progress + cancel), and the completion toast sentence.
   const [exportOpen, setExportOpen] = useState(false)
   const [exportDialog, setExportDialog] = useState<ComponentType<ExportDialogProps> | null>(null)
+  // unit-114 (CC-114.4): press-early preheat — pointerdown starts the lazy
+  // chunk fetch a beat before the click handler runs (hides the fetch under
+  // the press-to-release window; the failure path is unchanged — openExport
+  // owns the reporting). One shared promise; a settled failure nulls it so
+  // the next click retries honestly.
+  const exportPreheatRef = useRef<Promise<typeof import('../export/ExportDialog')> | null>(null)
   const [exportRun, setExportRun] = useState<{ jobId: string; snapshotVersion: number; processedSec: number; totalSec: number; cancelling: boolean } | null>(null)
   const exportCancellingRef = useRef(false)
   const [exportToast, setExportToast] = useState<string | null>(null)
@@ -954,6 +960,16 @@ export function Workbench(props: WorkbenchProps): ReactNode {
     onNewProjectActivated?.(id, loaded)
   }
 
+  function preheatExport(): void {
+    if (exportDialog === null && exportPreheatRef.current === null) {
+      const pending = import('../export/ExportDialog')
+      pending.catch(() => {
+        if (exportPreheatRef.current === pending) exportPreheatRef.current = null
+      })
+      exportPreheatRef.current = pending
+    }
+  }
+
   function openExport(): void {
     setExportOpen(true)
     if (exportDialog === null) {
@@ -961,13 +977,17 @@ export function Workbench(props: WorkbenchProps): ReactNode {
       // post-deploy) used to leave the app a silent half-loaded zombie —
       // report it on the self-heal bus (the SW surface turns it into the
       // same user-confirmed unregister+reload prompt, never auto-reload).
-      void import('../export/ExportDialog')
-        .then((m) => {
-          setExportDialog(() => m.ExportDialog)
-        })
-        .catch(() => {
-          reportChunkLoadFailure('CHUNK_LOAD_FAILED')
-        })
+      preheatExport()
+      const pending = exportPreheatRef.current
+      if (pending !== null) {
+        void pending
+          .then((m) => {
+            setExportDialog(() => m.ExportDialog)
+          })
+          .catch(() => {
+            reportChunkLoadFailure('CHUNK_LOAD_FAILED')
+          })
+      }
     }
   }
 
@@ -1144,6 +1164,7 @@ export function Workbench(props: WorkbenchProps): ReactNode {
           data-testid="export-button"
           className="ws-button"
           disabled={!project.hasBlocks()}
+          onPointerDown={preheatExport}
           onClick={() => {
             openExport()
             void probeFullCapability()
