@@ -456,6 +456,11 @@ const TOAST_PRIMARY_COPY: Record<string, string> = {
   IMPORT_INVALID: 'That project file could not be opened.',
   INTAKE_FAILED: 'The import failed — nothing was loaded.',
   SAMPLE_FAILED: 'The sample clip could not be loaded.',
+  // FR-206.4 (unit-206, #71 defect 3 / #65 family): the offline/uncached
+  // transcribe fast-fail is human-worded too — the frozen CODE stays only in
+  // the secondary detail line (never content-bearing, SECURITY-03).
+  NETWORK: 'You’re offline and this model isn’t downloaded yet. Open Offline models to download it before you go.',
+  OFFLINE_MODEL_MISSING: 'You’re offline and this model isn’t downloaded yet. Open Offline models to download it before you go.',
 }
 
 function Toast({ codes }: { codes: readonly string[] }): ReactNode {
@@ -726,6 +731,24 @@ export function Workbench(props: WorkbenchProps): ReactNode {
   // backdrop close flows through ShortcutsOverlay's onClose.
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [toastCodes, setToastCodes] = useState<readonly string[] | null>(null)
+  // FR-206.4 (unit-206, #71 defect 3 — the #65 family): a failed JOB is
+  // announced like every other rejection — a HUMAN-worded primary line with
+  // the frozen CODE only in the secondary detail line (the Toast contract
+  // pinned by the unit-111/112 acceptance). The status-bar `job-error` code
+  // stays exactly as frozen; the toast is the never-silent half (role=alert).
+  // Edge-triggered per code: one toast per failure, never a re-fire on every
+  // store tick, re-armed when the error slot clears (the next job start).
+  const jobErrorCode = jobsState.error?.code ?? null
+  const lastJobToastRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (jobErrorCode === null) {
+      lastJobToastRef.current = null
+      return
+    }
+    if (jobErrorCode === lastJobToastRef.current) return
+    lastJobToastRef.current = jobErrorCode
+    setToastCodes([jobErrorCode])
+  }, [jobErrorCode])
   const [importReport, setImportReport] = useState<ImportReport | null>(null)
   // FR-104.9 (slice D): the caption file whose import dialog is open.
   const [captionDrop, setCaptionDrop] = useState<File | null>(null)

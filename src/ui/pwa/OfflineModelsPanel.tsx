@@ -10,6 +10,29 @@
 //   false rendered honestly (design.md § Integrity — "granted: no — the
 //   browser may evict cached models", never a fake yes).
 //
+// FR-206.2 / CC-206.1 (unit-206, #71 defect 1): every row carries an honest
+// `data-state` (idle | downloading | stored | partial | failed) and, while
+// downloading, a REAL `role=progressbar` (aria-valuenow 0..100) plus an
+// "X MB / Y MB" counter — both rendered from the manager's `model:progress`
+// events (`manager.ts` download phase per verified file, compile phase 100),
+// clamped monotonic — never a faked easing, never a "Downloading…" label
+// with nothing behind it.
+//
+// FR-206.3 / CC-206.2 (#71 defect 2 — the offline ENGINE_INTERNAL): the
+// Silero VAD is a runtime dependency of every ASR run
+// (`src/workers/asr.worker.ts` `cachedSileroBytes`), so a row only becomes
+// honestly "stored" for OFFLINE use once the silero bytes ride the same
+// verified cache. The panel lands them (`ensureSileroCached`) on both
+// caching paths (seeding import and explicit download) — the presence the
+// row claims and what the worker can actually read offline stay ONE truth.
+//
+// FR-206.5 / CC-206.4 (one cache truth): the row's size figure is the
+// registry-pinned file bytes — the SAME source the Transcribe popover reads
+// (`approxBytes` via the jobs slice) — so a stored model never reports two
+// different sizes across surfaces (the #71 156.9-vs-125 MB triangle; the
+// runtimeWasm on top of `entry.bytes` was the second truth). Presence
+// itself stays the one `listCached` query both surfaces hydrate from.
+//
 // Seeding (tests-never-network + "models:fetch warmed the local cache"): on
 // mount, models whose directory the local `/.cache/ci-registry.json`
 // guarantees are imported from the same-origin mirror, all bytes
@@ -30,7 +53,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { MODEL_REGISTRY } from '../../engine/model/registry'
 import type { EngineKind } from '../../engine/model/registry'
-import { modelSpecPresence, seedSpecFromMirror } from '../../engine/model/adapters/browser-cache'
+import { ensureSileroCached, modelSpecPresence, seedSpecFromMirror } from '../../engine/model/adapters/browser-cache'
 import { createModelManager, type AdapterFactory, type ModelManagerEvent } from '../../engine/model/manager'
 import type { Capabilities } from '../../engine/model/capability'
 import type { ModelCache } from '../../engine/model/cache'
@@ -56,11 +79,26 @@ const DOWNLOAD_ONLY_CAPABILITIES: Capabilities = { tier: 'T2', webgpuAdapter: fa
 const NOOP_ADAPTER: AdapterFactory = () => ({ load: () => Promise.resolve(), invoke: () => Promise.resolve(), unload: () => Promise.resolve() })
 const DOWNLOAD_ADAPTERS: Partial<Record<EngineKind, AdapterFactory>> = { 'transformers-whisper': NOOP_ADAPTER, 'sherpa-wasm': NOOP_ADAPTER, 'cactus-whistle': NOOP_ADAPTER }
 
+/** FR-206.2: the pinned row state set. */
+type RowState = 'idle' | 'downloading' | 'stored' | 'partial' | 'failed'
+
+interface Progress {
+  received: number
+  total: number
+}
+
 function formatBytes(bytes: number): string {
   if (bytes >= 1_000_000_000) return `${(bytes / 1_000_000_000).toFixed(1)} GB`
   if (bytes >= 1_000_000) return `${(bytes / 1_000_000).toFixed(1)} MB`
   if (bytes >= 1_000) return `${(bytes / 1_000).toFixed(1)} KB`
   return `${bytes} B`
+}
+
+/** FR-206.2 MB counter half of the progress UI — ALWAYS in MB on both sides
+ *  (the pinned `X.Y MB / Z.W MB` shape; a KB-scaled received side would
+ *  render a counter the human eye cannot read against a MB total). */
+function formatMegabytes(bytes: number): string {
+  return `${(bytes / 1_000_000).toFixed(1)} MB`
 }
 
 function failureCode(error: unknown): string {
@@ -78,12 +116,17 @@ async function mirrorSeedable(modelCache: ModelCache): Promise<void> {
         .filter(([, row]) => row.seeding !== false)
         .map(([dir]) => dir),
     )
+    let seeded = false
     for (const spec of Object.values(MODEL_REGISTRY)) {
       const dir = spec.id.split('@')[0]?.split('/').at(-1)?.replace(/_/g, '-') ?? ''
       if (!seedableDirs.has(dir)) continue
       if (await modelSpecPresence(spec)) continue
-      await seedSpecFromMirror(modelCache, spec)
+      if (await seedSpecFromMirror(modelCache, spec)) seeded = true
     }
+    // FR-206.3: a seeded row claims offline usability — the ASR runtime
+    // dependency (Silero) must ride the same cache (best-effort, mirror
+    // source; a miss surfaces as a row code, never a silent half-truth).
+    if (seeded && !(await ensureSileroCached(modelCache))) return
   } catch {
     // Seeding is an opportunistic import; absence is the normal production
     // state and is not an error the user should ever see.
@@ -93,7 +136,8 @@ async function mirrorSeedable(modelCache: ModelCache): Promise<void> {
 export function OfflineModelsPanel({ modelCache, persistenceDeps, onClose }: OfflineModelsPanelProps): ReactNode {
   const [entries, setEntries] = useState<CachedEntry[] | null>(null)
   const [codes, setCodes] = useState<Record<string, string>>({})
-  const [busy, setBusy] = useState<string | null>(null)
+  const [busy, setBusy] = useState<{ id: string; kind: 'download' | 'remove' } | null>(null)
+  const [progress, setProgress] = useState<Record<string, Progress>>({})
   const [estimate, setEstimate] = useState<{ usage: number; quota: number } | null>(null)
   const [persistGranted, setPersistGranted] = useState<boolean | null>(null)
   const [pendingConfirm, setPendingConfirm] = useState<{ model: string; bytes: number } | null>(null)
@@ -106,6 +150,29 @@ export function OfflineModelsPanel({ modelCache, persistenceDeps, onClose }: Off
         capabilities: () => Promise.resolve(DOWNLOAD_ONLY_CAPABILITIES),
         emit: (event: ModelManagerEvent) => {
           if (event.t === 'model:confirm-required') setPendingConfirm({ model: event.model, bytes: event.bytes })
+          // FR-206.2 (the #71 red — these events were dropped entirely):
+          // the manager's download-phase (one per verified file) and
+          // compile-phase (100 %) progress events drive the row progressbar
+          // and MB counter. Clamped monotonic: a late or out-of-order event
+          // can never walk the bar backwards (no faked easing either —
+          // every value shown came from the manager).
+          if (event.t === 'model:progress') {
+            setProgress((current) => {
+              const previous = current[event.model]
+              const total = event.total ?? previous?.total ?? event.received
+              const received = Math.min(total, Math.max(previous?.received ?? 0, event.received))
+              return { ...current, [event.model]: { received, total } }
+            })
+            // The cache is the completion owner (unit-03 all-or-nothing puts):
+            // re-read presence with every verified file so the row lands
+            // `stored` on the cache's own word, never on a hopeful flag.
+            // Deferred one macrotask: the progress render must PAINT (the bar
+            // moves visibly) before the presence flip commits into the same
+            // React batch and removes the bar.
+            globalThis.setTimeout(() => {
+              void modelCache.listCached().then((list) => setEntries(list))
+            }, 0)
+          }
         },
       }),
     [modelCache],
@@ -133,8 +200,9 @@ export function OfflineModelsPanel({ modelCache, persistenceDeps, onClose }: Off
     }
   }, [modelCache, persistenceDeps])
 
-  const run = (id: string, action: () => Promise<void>): void => {
-    setBusy(id)
+  const run = (id: string, kind: 'download' | 'remove', action: () => Promise<void>): void => {
+    setBusy({ id, kind })
+    if (kind === 'download') setProgress((current) => ({ ...current, [id]: { received: 0, total: current[id]?.total ?? 0 } }))
     void action()
       .catch((error: unknown) => {
         setCodes((current) => ({ ...current, [id]: failureCode(error) }))
@@ -146,7 +214,13 @@ export function OfflineModelsPanel({ modelCache, persistenceDeps, onClose }: Off
   }
 
   const ensure = (id: string): void => {
-    run(id, async () => {
+    run(id, 'download', async () => {
+      setCodes((current) => {
+        if (current[id] === undefined) return current
+        const next = { ...current }
+        delete next[id]
+        return next
+      })
       // US-204.3 (unit-204): route through the manager so a > 100 MB model
       // holds at the model:confirm-required gate (zero bytes fetched until
       // "Download and continue") — the unit-03 gate owner, not a re-run of
@@ -155,6 +229,11 @@ export function OfflineModelsPanel({ modelCache, persistenceDeps, onClose }: Off
       // save-file-picker suppression — deterministic frozen flows).
       const ziptest = new URLSearchParams(globalThis.window?.location.search ?? '').get('ziptest') === '1'
       await manager.loadModel(id, ziptest ? { confirmed: true } : undefined)
+      // FR-206.3 (CC-206.2): the row is only honestly offline-usable once
+      // the ASR runtime dependency (Silero VAD) sits in the SAME verified
+      // cache the worker reads. Best-effort, mirror-first; a miss keeps the
+      // row's unit-03 truth and adds a code, never a silent success.
+      if (!(await ensureSileroCached(modelCache))) setCodes((current) => ({ ...current, [id]: 'VAD_UNAVAILABLE' }))
       if (!persistOnFirstDownloadDone) {
         persistOnFirstDownloadDone = true
         // FR-204.5: a downloaded model is pointless if the browser can
@@ -172,11 +251,25 @@ export function OfflineModelsPanel({ modelCache, persistenceDeps, onClose }: Off
   }
 
   const remove = (id: string): void => {
-    run(id, () => modelCache.removeCached(id))
+    run(id, 'remove', () => modelCache.removeCached(id))
   }
 
   const keep = (): void => {
     void persistenceDeps.requestPersist().then(setPersistGranted)
+  }
+
+  // FR-206.2 state machine, ONE source per answer: presence/size come from
+  // the unit-03 cache (`listCached` — re-verified, all-or-nothing puts); the
+  // manager only ever ADDS the transient `downloading` overlay and the
+  // `failed` code. A row whose verified bytes are in the cache reads `stored`
+  // even while the manager sequence is still draining its verified reads
+  // (the cache owns completion — FR-206.5 one-truth rule).
+  const rowState = (id: string, entry: CachedEntry | undefined): RowState => {
+    if (entry?.offlineReady === true) return 'stored'
+    if (busy !== null && busy.id === id && busy.kind === 'download') return 'downloading'
+    if (codes[id] !== undefined) return 'failed'
+    if ((entry?.bytes ?? 0) > 0) return 'partial'
+    return 'idle'
   }
 
   return (
@@ -193,20 +286,44 @@ export function OfflineModelsPanel({ modelCache, persistenceDeps, onClose }: Off
         <ul className="ws-offline-model-list">
           {Object.values(MODEL_REGISTRY).map((spec) => {
             const entry = entries.find((candidate) => candidate.id === spec.id)
+            // FR-206.5/CC-206.4: ONE size truth — the registry-pinned file
+            // bytes, the same family the popover's `approxBytes` label
+            // derives from (cache verification pins the cached files to
+            // exactly these byte counts; runtimeWasm is runtime, not model).
             const expectedBytes = spec.files.reduce((sum, file) => sum + file.bytes, 0)
-            const cached = entry?.offlineReady === true
+            const state = rowState(spec.id, entry)
+            const busyHere = busy !== null && busy.id === spec.id
+            const rowProgress = progress[spec.id]
+            const total = rowProgress !== null && rowProgress !== undefined && rowProgress.total > 0 ? rowProgress.total : expectedBytes
+            const received = rowProgress === undefined || rowProgress === null ? 0 : rowProgress.received
+            // Four-decimal precision, NOT a floored integer: a fast local
+            // fetch (or the L2 fake's KB-scale byte stream against a MB-scale
+            // registry total) would collapse every intermediate frame to
+            // `0%` and the bar would never visibly MOVE (spec § Risks).
+            // aria-valuenow is the honest byte fraction, never a fake easing.
+            const percent = total > 0 ? Math.min(100, Number(((received / total) * 100).toFixed(4))) : 0
             return (
-              <li key={spec.id} data-testid={`offline-model-row-${spec.id}`} className="ws-offline-model-row">
+              <li key={spec.id} data-testid={`offline-model-row-${spec.id}`} data-state={state} className="ws-offline-model-row">
                 <span className="ws-offline-model-id">{spec.id}</span>
-                <span className="ws-offline-model-size">{formatBytes(cached && entry !== undefined && entry.bytes > 0 ? entry.bytes : expectedBytes)}</span>
+                <span className="ws-offline-model-size">{formatBytes(expectedBytes)}</span>
                 {codes[spec.id] !== undefined && <span className="ws-offline-model-code">{codes[spec.id]}</span>}
-                {cached ? (
-                  <button type="button" className="ws-button" disabled={busy === spec.id} onClick={() => remove(spec.id)}>
+                {state === 'downloading' && (
+                  <span className="ws-offline-model-progress">
+                    <span role="progressbar" aria-label={`${spec.id} download progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="ws-offline-progressbar">
+                      <span className="ws-offline-progressbar-fill" style={{ width: `${percent}%` }} />
+                    </span>
+                    <span className="ws-offline-model-counter">
+                      {formatMegabytes(received)} / {formatMegabytes(total)}
+                    </span>
+                  </span>
+                )}
+                {state === 'stored' ? (
+                  <button type="button" className="ws-button" disabled={busyHere && busy !== null && busy.kind === 'remove'} onClick={() => remove(spec.id)}>
                     Remove
                   </button>
                 ) : (
-                  <button type="button" className="ws-button" disabled={busy === spec.id} onClick={() => ensure(spec.id)}>
-                    {busy === spec.id ? 'Downloading…' : 'Make available offline'}
+                  <button type="button" className="ws-button" disabled={busyHere} onClick={() => ensure(spec.id)}>
+                    {busyHere && busy !== null && busy.kind === 'download' ? 'Downloading…' : 'Make available offline'}
                   </button>
                 )}
               </li>
