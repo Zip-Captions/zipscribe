@@ -9,10 +9,11 @@
 // and non-error-event guards honored (SECURITY-03: codes and lane names
 // only — no content crosses this boundary by construction).
 // Same `globalThis.Worker` stub lineage as engine-port.test.ts (frozen).
+/// <reference types="vite/client" />
 import { describe, expect, test } from 'vitest'
 import { createWorkerEnginePort } from '../../../src/state/services/engine-port'
 import { createJobsStore, type EnginePort, type ModelCachePort } from '../../../src/state/jobs'
-import type { AsrEvent, AsrRequest, MediaEvent, MediaRequest, ModelId } from '../../../src/engine/protocol'
+import type { AsrEvent, AsrRequest, ModelId } from '../../../src/engine/protocol'
 
 const MODEL: ModelId = 'whisper-base_timestamped@608c49e6'
 const LOAD_MODEL: AsrRequest = { t: 'loadModel', model: MODEL, device: 'wasm' }
@@ -77,7 +78,7 @@ describe('CC-114.3 (L2): EnginePort.onBootFailure seam — broken worker constru
     withBrokenWorker(() => {
       const port = createWorkerEnginePort()
       const seen: string[] = []
-      port.onBootFailure((source) => seen.push(source))
+      port.onBootFailure?.((source) => seen.push(source))
       port.postAsr(LOAD_MODEL)
       expect(BrokenWorker.created.length, 'the asr lane constructed exactly one worker on first post').toBe(1)
       const worker = BrokenWorker.created[0]!
@@ -91,7 +92,7 @@ describe('CC-114.3 (L2): EnginePort.onBootFailure seam — broken worker constru
     withBrokenWorker(() => {
       const port = createWorkerEnginePort()
       const seen: string[] = []
-      port.onBootFailure((source) => seen.push(source))
+      port.onBootFailure?.((source) => seen.push(source))
       port.postAsr(LOAD_MODEL)
       const worker = BrokenWorker.created[0]!
       worker.emitBootError()
@@ -106,7 +107,7 @@ describe('CC-114.3 (L2): EnginePort.onBootFailure seam — broken worker constru
     withBrokenWorker(() => {
       const port = createWorkerEnginePort()
       const seen: string[] = []
-      port.onBootFailure((source) => seen.push(source))
+      port.onBootFailure?.((source) => seen.push(source))
       port.postAsr(LOAD_MODEL)
       const worker = BrokenWorker.created[0]!
       worker.emitTyped('load')
@@ -121,7 +122,7 @@ describe('CC-114.3 (L2): EnginePort.onBootFailure seam — broken worker constru
     withBrokenWorker(() => {
       const port = createWorkerEnginePort()
       const seen: string[] = []
-      port.onBootFailure((source) => seen.push(source))
+      port.onBootFailure?.((source) => seen.push(source))
       port.postMedia({ t: 'probe', jobId: 'JOB_MEDIA', file: null as unknown as File })
       expect(BrokenWorker.created.length, 'the media lane constructed its worker').toBe(1)
       BrokenWorker.created[0]!.emitBootError()
@@ -185,7 +186,7 @@ describe('CC-114.3 (L2): the jobs slice folds onBootFailure into the coded WORKE
     const jobs = createJobsStore({ engine, modelCache: emptyModelCache() })
 
     fireBoot('media')
-    expect(jobs.getState().statusPhase.phase, 'a media-lane boot failure is not the asr code (jobs.ts:667 filter)').toBe('idle')
+    expect(jobs.getState().statusPhase?.phase, 'a media-lane boot failure is not the asr code (jobs.ts:667 filter)').toBe('idle')
     expect(jobs.getState().bootError ?? null).toBeNull()
 
     fireBoot('asr')
@@ -210,7 +211,7 @@ describe('CC-114.3 (L2): the jobs slice folds onBootFailure into the coded WORKE
 
     jobs.startTranscribe({ language: 'en', modelId: MODEL, diarize: false, mode: 'replace' })
     expect(jobs.getState().bootError, 'a retry clears the code (honest attempt)').toBeNull()
-    expect(jobs.getState().statusPhase.phase, 'the retry starts truthfully at downloading').toBe('downloading')
+    expect(jobs.getState().statusPhase?.phase, 'the retry starts truthfully at downloading').toBe('downloading')
 
     fireBoot('asr')
     expect(jobs.getState().bootError, 'the dead lane re-reports through the seam → WORKER_BOOT again').toBe('WORKER_BOOT')
