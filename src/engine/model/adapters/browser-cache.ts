@@ -231,7 +231,7 @@ export async function seedSpecFromMirror(cache: ModelCache, spec: ModelSpec): Pr
   } catch {
     return false
   }
-  const fetchedByIndex = new Map(fetched.map((item, index) => [item.key, item] as const))
+  const fetchedByIndex = new Map(fetched.map((item) => [item.key, item] as const))
   for (const entry of planned) {
     const item = fetchedByIndex.get(entry.key)
     if (item === undefined) continue
