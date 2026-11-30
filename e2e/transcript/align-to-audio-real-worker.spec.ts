@@ -1,14 +1,25 @@
 // unit-08 (CC-08.1/.2/.3/.5/.6) L5, chromium, real asr.worker via the APP
 // path — the #68 remediation contract:
 //
-//   `fixtures/speech-2min.mp4` loaded + `fixtures/captions/en-clean-ref.srt`
-//   imported as the source track (words `data-timing="estimated"`) → press the
-//   REAL toolbar **Align to audio** button → the run goes through the REAL
-//   asr.worker (`createAsrWorkerHost` lane), matched words flip to
+//   `fixtures/senate-veterans-2min.mp4` loaded +
+//   `fixtures/captions/senate-veterans-2min-blocked.vtt` imported as the
+//   source track (words `data-timing="estimated"`) → press the REAL toolbar
+//   **Align to audio** button → the run goes through the REAL asr.worker
+//   (`createAsrWorkerHost` lane), matched words flip to
 //   `data-timing="aligned"`, text + cue count are unchanged, exactly ONE undo
 //   step, or the app fails honestly with human copy + a secondary coded
 //   detail — never a silent no-op, never a raw internal engine code in the
 //   status bar (FR-08.3).
+//
+// Corpus (orchestrator ruling, #68): the ASR-intelligible Senate-of-Canada
+// corpus the FROZEN `e2e/captions/align-mae.spec.ts` (CC-07.3/CC-I1.10)
+// already proves reaches alignedRatio > 0 and the MAE envelope — blocked-VTT
+// caption granularity (≈60-word blocks), ground truth
+// `fixtures/harness/ground-truth/senate-veterans-2min.json`, baseline row
+// A-tiny-wasm-senate-veterans in docs/spikes/model-eval-report.json. The
+// sine-formant `speech-2min.mp4` remains the unit-05 determinism fixture only
+// — whisper hears it as non-speech (LCS(ASR,SRT)=0), so alignedRatio > 0 and
+// any MAE envelope are structurally unreachable there.
 //
 // NOT the scripted align specs' nulled worker: the lane here is the real one,
 // armed the sanctioned unit-204 way (`seedMediaHandle`+`relinkMedia` →
@@ -16,9 +27,11 @@
 // to the REAL worker — the same pipeline `e2e/captions/align-mae.spec.ts`
 // pins at L4. Model bytes come ONLY from the local `pnpm models:fetch` cache
 // (routeAsrNetwork; tests never touch the network). `navigator.gpu` is removed
-// so the production probe self-selects the wasm tier (CC-I1.5 precedent) —
-// the #68 field state, where the tier default is a non-worker-loadable row
-// and today the toolbar Align errors ENGINE_INTERNAL and applies nothing.
+// so the production probe self-selects the wasm tier (CC-I1.5 precedent), and
+// the remembered transcribe pref is pinned (via the production settings
+// hydration seam) to the exact worker-loadable whisper-tiny row align-mae
+// pins — the MAE comparison stays apples-to-apples with
+// A-tiny-wasm-senate-veterans (whisper-tiny, T2, wasm).
 //
 // SECURITY-03: no caption/transcript text in assertions, messages or logs —
 // only codes, counts and timecodes. Caption/GT token streams are used purely
@@ -32,8 +45,14 @@ import { REPO_ROOT } from '../../tests/helpers/repo'
 import { assertModelCachePresent, routeAsrNetwork, type NetworkCounters } from '../asr/helpers/asr'
 import { attachSecurityGuards, openAppWithBridges, openProjectWithLocalMedia, CHILD, CHILD_REASON, PREVIEW_BASE, type PwaSecurityAudit } from '../pwa/helpers/pwa-harness'
 
-const CLIP = 'fixtures/speech-2min.mp4'
-const REF_SRT = 'fixtures/captions/en-clean-ref.srt'
+const CLIP = 'fixtures/senate-veterans-2min.mp4'
+const REF_CAPTIONS = 'fixtures/captions/senate-veterans-2min-blocked.vtt'
+const CORPUS_CLIP = 'senate-veterans-2min'
+/** align-mae's pinned A-tiny-wasm-senate-veterans row (whisper-tiny T2 wasm,
+ *  registry id — the settings-hydration-validated `ModelId`): seeded as the
+ *  remembered transcribe pref so `resolveAlignModel`'s preferred branch
+ *  resolves EXACTLY this row through the app path. */
+const ALIGN_MODEL_ID = 'whisper-tiny_timestamped@51724429'
 const CODE_SHAPE = /^[A-Z0-9_]+( · [A-Z0-9_]+)*$/
 // Unanchored uppercase-run check: the frozen status-bar copy is lowercase
 // except tier tokens (`T2` — 2 chars, below the run length), and the #68
@@ -46,24 +65,24 @@ const USER_COPY_ALLOW = new Set(['CPU', 'GPU'])
 const rawCodeLeaks = (text: string): string[] => (text.match(RAW_CODE_TOKEN) ?? []).filter((token) => !USER_COPY_ALLOW.has(token))
 const RUN_TIMEOUT_MS = 22 * 60_000
 
-const SPEECH_PATH = join(REPO_ROOT, CLIP)
-const SPEECH_BYTES = existsSync(SPEECH_PATH) ? readFileSync(SPEECH_PATH) : null
-const SPEECH_B64 = SPEECH_BYTES === null ? '' : SPEECH_BYTES.toString('base64')
-const SPEECH_FINGERPRINT = { name: 'speech-2min.mp4', size: existsSync(SPEECH_PATH) ? statSync(SPEECH_PATH).size : 0, durationMs: 119_888, sampleHashes: ['u08a', 'u08b', 'u08c'] }
-const SPEECH_ASSET = {
-  id: 'ASSET_U08_SPEECH',
-  name: 'speech-2min.mp4',
+const MEDIA_PATH = join(REPO_ROOT, CLIP)
+const MEDIA_BYTES = existsSync(MEDIA_PATH) ? readFileSync(MEDIA_PATH) : null
+const MEDIA_B64 = MEDIA_BYTES === null ? '' : MEDIA_BYTES.toString('base64')
+const MEDIA_FINGERPRINT = { name: 'senate-veterans-2min.mp4', size: existsSync(MEDIA_PATH) ? statSync(MEDIA_PATH).size : 0, durationMs: 123_244, sampleHashes: ['u08a', 'u08b', 'u08c'] }
+const MEDIA_ASSET = {
+  id: 'ASSET_U08_SENATE',
+  name: 'senate-veterans-2min.mp4',
   kind: 'video',
   container: 'mp4',
   audioCodec: 'aac',
   videoCodec: 'h264',
-  duration: 119.888,
-  width: 320,
-  height: 180,
-  fps: 10,
-  sampleRate: 16000,
+  duration: 123.244,
+  width: 854,
+  height: 480,
+  fps: 29.97,
+  sampleRate: 48000,
   channels: 1,
-  fingerprint: SPEECH_FINGERPRINT,
+  fingerprint: MEDIA_FINGERPRINT,
 }
 
 interface TranscriptBridge {
@@ -88,25 +107,34 @@ function realPipelineReady(): boolean {
   } catch {
     return false
   }
-  return SPEECH_BYTES !== null && existsSync(join(REPO_ROOT, REF_SRT)) && existsSync(join(REPO_ROOT, 'docs/spikes/model-eval-report.json'))
+  return (
+    MEDIA_BYTES !== null &&
+    existsSync(join(REPO_ROOT, REF_CAPTIONS)) &&
+    existsSync(join(REPO_ROOT, `fixtures/harness/ground-truth/${CORPUS_CLIP}.json`)) &&
+    existsSync(join(REPO_ROOT, 'docs/spikes/model-eval-report.json'))
+  )
 }
 
 const normalizeToken = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').trim()
 
-/** Raw whitespace tokens of the reference SRT cue texts (node-side pairing
- *  input — mirrors the frozen align-mae `vttCueTokens` doctrine for SRT). */
-function srtCueTokens(srtText: string): string[] {
+/** Raw whitespace tokens of the committed VTT cue texts — the frozen
+ *  align-mae helper mirrored verbatim (identifier-less cues, one text line
+ *  each; CART text is plain). The previous SRT variant's unanchored skip
+ *  regex `/[A-Za-z]{3}(-[A-Za-z]{3})?$/` matched every line ending in a
+ *  three-letter word and returned 0 tokens — the token invariant was
+ *  vacuous. VTT has no such lines; this is the real token stream. */
+function vttCueTokens(file: string): string[] {
   const tokens: string[] = []
-  for (const line of srtText.replace(/\r\n?/g, '\n').split('\n')) {
+  for (const line of readFileSync(join(REPO_ROOT, file), 'utf8').replace(/\r\n?/g, '\n').split('\n')) {
     const trimmed = line.trim()
-    if (trimmed === '' || trimmed.includes('-->') || /^\d+$/.test(trimmed) || /[A-Za-z]{3}(-[A-Za-z]{3})?$/.test(trimmed)) continue
+    if (trimmed === '' || /^WEBVTT(\b|[ \t])/.test(trimmed) || trimmed.includes('-->')) continue
     tokens.push(...trimmed.split(/\s+/))
   }
   return tokens
 }
 
-function countSrtCues(srtText: string): number {
-  return srtText.split('\n').filter((line) => line.includes('-->')).length
+function countVttCues(file: string): number {
+  return readFileSync(join(REPO_ROOT, file), 'utf8').split('\n').filter((line) => line.includes('-->')).length
 }
 
 /** Monotone (LCS) token→GT correspondence (frozen align-mae backtrack). */
@@ -141,21 +169,35 @@ function monotoneGtIndices(captionNorm: string[], gtNorm: string[]): number[] {
   return indices
 }
 
-function spikeSpeech2minMaeBaseline(): { value: number; source: string } | null {
+/** The direct-transcription word-timing baseline on the SAME clip + GT — the
+ *  frozen align-mae row selection (whisper-tiny T2 wasm, corpusClip-pinned,
+ *  ok:true), read from the spike artifact, never invented (unit-02 doctrine). */
+function spikeCorpusMaeBaseline(): { value: number; source: string } {
   const report = JSON.parse(readFileSync(join(REPO_ROOT, 'docs/spikes/model-eval-report.json'), 'utf8')) as {
-    rows: { engine: string; tier: string; ok?: boolean; corpusClip?: string; wordTimingMAEms?: number }[]
+    rows: { engine: string; model: string; tier: string; ok?: boolean; corpusClip?: string; wordTimingMAEms?: number }[]
   }
-  const row = report.rows.find((r) => r.engine === 'transformers.js' && r.ok === true && r.corpusClip === 'speech-2min' && r.wordTimingMAEms !== undefined)
-  if (row === undefined || row.wordTimingMAEms === undefined) return null
-  return { value: row.wordTimingMAEms, source: 'docs/spikes/model-eval-report.json rows[transformers.js,ok,speech-2min].wordTimingMAEms' }
+  const row = report.rows.find((r) => r.model === 'onnx-community/whisper-tiny_timestamped' && r.tier === 'T2' && r.engine === 'transformers.js' && r.corpusClip === CORPUS_CLIP && r.ok === true)
+  if (!row || row.wordTimingMAEms === undefined) throw new Error(`docs/spikes/model-eval-report.json has no ok:true whisper-tiny T2 wordTimingMAEms row for corpusClip=${CORPUS_CLIP} (re-run: node tools/eval/harness.mjs --mode=rows --plan=A-tiny-wasm-senate-veterans)`)
+  return { value: row.wordTimingMAEms, source: `docs/spikes/model-eval-report.json rows[whisper-tiny_timestamped,T2,${CORPUS_CLIP}].wordTimingMAEms` }
 }
 
 /** Deterministic wasm tier (CC-I1.5 precedent) + the diagnostics tee for the
  *  worker lane (main-thread `addEventListener('message')` on the ASR Worker —
  *  test-side observability only; nothing is injected). */
 async function installInits(page: Page): Promise<void> {
-  await page.addInitScript(() => {
+  await page.addInitScript((modelId) => {
     Object.defineProperty(navigator, 'gpu', { value: undefined, configurable: true })
+    // Pin the align run's model through the PRODUCTION settings hydration
+    // seam (localStorage key `zipscribe.settings.workbench`):
+    // `Transcript.startAlign` reads `settings.transcribe.{modelId,language}`,
+    // so the remembered pref is the sanctioned app-path pin. Same row +
+    // language align-mae pins (whisper-tiny T2 wasm, en) → the MAE
+    // comparison stays apples-to-apples with A-tiny-wasm-senate-veterans.
+    try {
+      localStorage.setItem('zipscribe.settings.workbench', JSON.stringify({ transcribe: { language: 'en', modelId, diarize: false } }))
+    } catch {
+      // private mode behaves like a first run; the legs below stay honest either way
+    }
     const w = globalThis as unknown as { __asrTee: unknown[]; __asrChipAt?: number }
     w.__asrTee = []
     const observer = new MutationObserver(() => {
@@ -189,7 +231,7 @@ async function installInits(page: Page): Promise<void> {
       }
       return original.call(this, type, listener, options)
     } as typeof EventTarget.prototype.addEventListener
-  })
+  }, ALIGN_MODEL_ID)
 }
 
 interface SetupResult {
@@ -199,7 +241,7 @@ interface SetupResult {
 }
 
 /** Production app + real lane: bridges open, local-media project (real-lane
- *  arm), real caption import of the reference SRT, subtitles tab focused.
+ *  arm), real caption import of the reference blocked VTT, subtitles tab focused.
  *  `blockModelBytes` forces the model-load-failure leg (CC-08.3/CC-08.6). */
 async function setupAlignProject(page: Page, context: BrowserContext, options: { blockModelBytes?: boolean } = {}): Promise<SetupResult> {
   const audit = attachSecurityGuards(context, page)
@@ -215,26 +257,27 @@ async function setupAlignProject(page: Page, context: BrowserContext, options: {
   }
   await openAppWithBridges(page)
   await openProjectWithLocalMedia(page, {
-    asset: SPEECH_ASSET,
+    asset: MEDIA_ASSET,
     src: `/${CLIP}`,
     blocks: [],
     name: `u08-${Date.now()}`,
-    fingerprint: SPEECH_FINGERPRINT,
-    fileBytesBase64: SPEECH_B64,
+    fingerprint: MEDIA_FINGERPRINT,
+    fileBytesBase64: MEDIA_B64,
     fileType: 'video/mp4',
   })
   await page.click('[data-testid=tab-subtitles]')
   await page.waitForFunction(() => (window as unknown as { __zipTranscriptBridge?: TranscriptBridge }).__zipTranscriptBridge !== undefined, undefined, { timeout: 20_000 })
 
-  // Real caption intake: drop the reference SRT on the open project, confirm
-  // (replaces the GT-seeded blocks) — the same production path import-qc drives.
-  const srtBytesBase64 = readFileSync(join(REPO_ROOT, REF_SRT)).toString('base64')
+  // Real caption intake: drop the blocked-VTT reference captions on the open
+  // project, confirm (replaces the GT-seeded blocks) — the same production
+  // path import-qc drives.
+  const captionBytesBase64 = readFileSync(join(REPO_ROOT, REF_CAPTIONS)).toString('base64')
   await page.evaluate(
     ([b64]) => {
       const bin = atob(b64)
       const bytes = new Uint8Array(bin.length)
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
-      const file = new File([bytes], 'en-clean-ref.srt', { type: 'application/x-subrip' })
+      const file = new File([bytes], 'senate-veterans-2min-blocked.vtt', { type: 'text/vtt' })
       const dt = new DataTransfer()
       dt.items.add(file)
       const shell = document.querySelector('[data-testid=workbench-shell]')
@@ -242,9 +285,9 @@ async function setupAlignProject(page: Page, context: BrowserContext, options: {
       shell.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }))
       shell.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }))
     },
-    [srtBytesBase64] as const,
+    [captionBytesBase64] as const,
   )
-  await expect(page.getByTestId('caption-import-dialog'), 'the reference SRT opens the real import report').toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId('caption-import-dialog'), 'the reference captions open the real import report').toBeVisible({ timeout: 15_000 })
   await page.getByTestId('caption-import-confirm').click()
   await expect(page.locator('[data-testid=transcript-row]').first(), 'the imported track rendered').toBeVisible({ timeout: 15_000 })
 
@@ -385,7 +428,7 @@ test.describe('unit-08 align-to-audio — real asr.worker via the app toolbar', 
       const tee = await page.evaluate(() => (globalThis as unknown as { __asrTee?: TeeEvent[] }).__asrTee ?? [])
       await test.info().attach('u08-cc081-diagnostics', { body: JSON.stringify({ outcome, events: tee.map((e) => ({ t: e.t, code: e.error?.code ?? null })) }) })
     }
-    expect(outcome, 'the real-worker align COMPLETES (today it fails fast: no worker-loadable model is resolved → ENGINE_INTERNAL, nothing applies)').toBe('success')
+    expect(outcome, 'the real-worker align COMPLETES on the ASR-intelligible corpus (#68: a non-loadable model resolution must not collapse the run to ENGINE_INTERNAL)').toBe('success')
 
     // Success surface: coded-count toast, measured fraction > 0 (non-vacuity).
     const toastText = await page.getByTestId('transcript-align-toast').innerText()
@@ -450,7 +493,7 @@ test.describe('unit-08 align-to-audio — real asr.worker via the app toolbar', 
   test('CC-08.3 (L5 load-failure leg): a forced align model-load failure surfaces human "Align failed" copy + secondary code line, status bar clean', async ({ page, context }) => {
     test.setTimeout(5 * 60_000)
     const { audit } = await setupAlignProject(page, context, { blockModelBytes: true })
-    const srtTokens = srtCueTokens(readFileSync(join(REPO_ROOT, REF_SRT), 'utf8'))
+    const captionTokens = vttCueTokens(REF_CAPTIONS)
 
     await clickAlign(page)
     const outcome = await waitForOutcome(page, 120_000)
@@ -483,7 +526,7 @@ test.describe('unit-08 align-to-audio — real asr.worker via the app toolbar', 
           .toLowerCase()
         return (tokens as string[]).filter((token) => token.length >= 6 && /\p{L}{6,}/u.test(token) && texts.includes(token.toLowerCase())).length
       },
-      [srtTokens] as const,
+      [captionTokens] as const,
     )
     expect(leaked, 'no caption token appears in any failure surface (SECURITY-03)').toBe(0)
     expect(audit.canaryLeaks(), 'canary text never reaches the console').toEqual([])
@@ -499,9 +542,9 @@ test.describe('unit-08 align-to-audio — real asr.worker via the app toolbar', 
     const outcome = await waitForOutcome(page, RUN_TIMEOUT_MS)
 
     if (outcome === 'failure') {
-      // The current tree lands here: T2/T3 tier defaults resolve a row the
-      // whisper-only worker cannot load → the surfacing contract MUST hold
-      // (today: raw code in the status bar + code inline in the primary line).
+      // The unavailable side of work-or-be-unavailable (e.g. a resolution the
+      // whisper-only worker cannot load) → the surfacing contract MUST hold:
+      // human primary line, coded secondary detail, clean status bar.
       const chip = page.getByTestId('transcript-align-error')
       await expect(chip).toBeVisible()
       const ownText = await chip.evaluate((el) => [...el.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent ?? '').join(' '))
@@ -520,7 +563,7 @@ test.describe('unit-08 align-to-audio — real asr.worker via the app toolbar', 
     expect(audit.canaryLeaks(), 'canary text never reaches the console').toEqual([])
   })
 
-  test('CC-08.5: app-path en-clean align word-timing MAE stays within 1.5× the direct-ASR baseline', async ({ page, context }, testInfo) => {
+  test('CC-08.5: app-path senate-veterans align word-timing MAE stays within 1.5× the direct-ASR baseline', async ({ page, context }, testInfo) => {
     test.setTimeout(RUN_TIMEOUT_MS)
     const { counters, audit } = await setupAlignProject(page, context)
 
@@ -545,25 +588,26 @@ test.describe('unit-08 align-to-audio — real asr.worker via the app toolbar', 
     expect(words, 'post-align word states readable').not.toBeNull()
     if (words === null) return
 
-    const srtTokens = srtCueTokens(readFileSync(join(REPO_ROOT, REF_SRT), 'utf8'))
-    expect(words.length, 'token count invariant (srt tokens == post-align words)').toBe(srtTokens.length)
-    expect(countSrtCues(readFileSync(join(REPO_ROOT, REF_SRT), 'utf8')), 'cue count baseline').toBeGreaterThan(0)
+    const captionTokens = vttCueTokens(REF_CAPTIONS)
+    expect(captionTokens.length, 'the committed VTT carries a real token stream (0 would make every token invariant vacuous)').toBeGreaterThan(0)
+    expect(words.length, 'token count invariant (vtt tokens == post-align words)').toBe(captionTokens.length)
+    expect(countVttCues(REF_CAPTIONS), 'cue count baseline').toBeGreaterThan(0)
 
-    // In-page text witness: DOM word texts equal the reference SRT tokens.
-    const srtTextMismatch = await page.evaluate(
+    // In-page text witness: DOM word texts equal the reference VTT tokens.
+    const captionTextMismatch = await page.evaluate(
       ([tokens]) => {
         const domTokens: string[] = []
         for (const row of document.querySelectorAll('[data-testid=transcript-row]')) for (const word of row.querySelectorAll('[data-testid=transcript-word]')) domTokens.push(word.textContent ?? '')
         if (domTokens.length !== (tokens as string[]).length) return -1
         return (tokens as string[]).filter((token, index) => domTokens[index] !== token).length
       },
-      [srtTokens] as const,
+      [captionTokens] as const,
     )
-    expect(srtTextMismatch, 'post-align word texts are the reference captions verbatim (compare in-page; text never printed)').toBe(0)
+    expect(captionTextMismatch, 'post-align word texts are the reference captions verbatim (compare in-page; text never printed)').toBe(0)
 
-    const groundTruth = (JSON.parse(readFileSync(join(REPO_ROOT, 'fixtures/harness/ground-truth/speech-2min.json'), 'utf8')) as { words: Array<{ text: string; start: number; end: number }> }).words
+    const groundTruth = (JSON.parse(readFileSync(join(REPO_ROOT, `fixtures/harness/ground-truth/${CORPUS_CLIP}.json`), 'utf8')) as { words: Array<{ text: string; start: number; end: number }> }).words
     const gtNorm = groundTruth.map((word) => normalizeToken(word.text))
-    const captionNorm = srtTokens.map((token) => normalizeToken(token))
+    const captionNorm = captionTokens.map((token) => normalizeToken(token))
     const gtIndices = monotoneGtIndices(captionNorm, gtNorm)
 
     const alignedErrors: number[] = []
@@ -599,15 +643,11 @@ test.describe('unit-08 align-to-audio — real asr.worker via the app toolbar', 
     testInfo.annotations.push({ type: 'cc085-mae-ms', description: JSON.stringify({ alignedMae: Math.round(alignedMae), directAsrMae: Math.round(directMae), aligned: alignedCount, direct: directErrors.length }) })
     expect(alignedMae, `app-path align wordTimingMAE ${Math.round(alignedMae)} ms exceeds 1.5× the same-run direct-ASR baseline ${Math.round(directMae)} ms`).toBeLessThanOrEqual(1.5 * directMae)
 
-    // Spike-artifact ceiling when the corpus row exists (read, never invented;
-    // spec § Technical Specification). Absent today → documented fallback to
-    // the in-run direct-ASR baseline above (reported to the orchestrator).
-    const spike = spikeSpeech2minMaeBaseline()
-    if (spike === null) {
-      testInfo.annotations.push({ type: 'cc085-spike-row', description: 'docs/spikes/model-eval-report.json has no ok:true transformers.js row for corpusClip=speech-2min — in-run direct-ASR baseline is the measured comparator (spec ambiguity reported)' })
-    } else {
-      expect(alignedMae, `wordTimingMAE ${Math.round(alignedMae)} ms exceeds 1.5× spike baseline ${spike.value} ms (${spike.source})`).toBeLessThanOrEqual(1.5 * spike.value)
-    }
+    // Spike-artifact ceiling on the SAME clip + GT (read, never invented; the
+    // frozen align-mae row selection — whisper-tiny T2 wasm, ok:true).
+    const spike = spikeCorpusMaeBaseline()
+    testInfo.annotations.push({ type: 'cc085-spike-row', description: JSON.stringify({ baselineMs: spike.value, source: spike.source }) })
+    expect(alignedMae, `wordTimingMAE ${Math.round(alignedMae)} ms exceeds 1.5× spike baseline ${spike.value} ms (${spike.source})`).toBeLessThanOrEqual(1.5 * spike.value)
 
     expect(counters.blocked, 'tests never touch the network').toEqual([])
     expect(counters.modelHost, 'model bytes served from the local cache route').toBeGreaterThan(0)
