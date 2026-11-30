@@ -47,7 +47,7 @@ Root cause (verified in the current tree): `startAlign()` (`src/ui/transcript/Tr
 - [ ] **CC-08.4** L2: align model resolution never selects a non-loadable model through the whisper-only worker loader — either the resolved row is worker-loadable, or the load-failure leg (CC-08.3) fires honestly. (Prove by driving the resolution with prefs unset + empty cache + each tier, and by the mutation below.)
 - [ ] **CC-08.5** L5: `senate-veterans-2min` align `wordTimingMAEms` within 1.5× of the `A-tiny-wasm-senate-veterans` direct-ASR baseline through the **app path** (extends CC-07.3 to the real toolbar button; reuse the spike baseline + the model/tier `align-mae.spec.ts` pins, non-vacuity guard on aligned count).
 - [ ] **CC-08.6** No regression: text/cue-count invariant and cancel/error-apply-nothing hold (frozen align + CC-108.5 align-never-commits legs stay green); engine coverage unchanged (no `src/engine/captions/**` edits).
-- [ ] **CC-08.7** Mutation-truth (adversary/kill-check, not a shipped test): removing the CC-08.1 real-worker apply wiring reddens CC-08.1; making the status path re-append the raw code reddens CC-08.3; forcing a non-whisper default model reddens CC-08.4 (or flips to the honest-failure leg). Document in the unit report.
+- [ ] **CC-08.7** `[MANUAL]` Mutation-truth (reviewer/adversary kill-check, verified in review + recorded in `docs/overnight-reports/unit-08.md`, not a shipped test): removing the CC-08.1 real-worker apply wiring reddens CC-08.1; making the status path re-append the raw code reddens CC-08.3; forcing a non-whisper default model reddens CC-08.4 (or flips to the honest-failure leg).
 
 ## Risks
 

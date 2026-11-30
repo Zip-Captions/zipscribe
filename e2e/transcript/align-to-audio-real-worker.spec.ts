@@ -409,10 +409,16 @@ async function compareTrack(page: Page): Promise<{ identical: boolean; blocks: n
   })
 }
 
-test.describe('unit-08 align-to-audio — real asr.worker via the app toolbar', () => {
-  test.skip(CHILD, CHILD_REASON)
-  test.skip(!realPipelineReady(), 'model cache / fixtures missing — run `pnpm models:fetch` + `pnpm fixtures` (setup steps, never during a test)')
+// Each leg is its own CC-leading `test.describe`: Playwright's junit reporter
+// joins the describe chain into the testcase title (`titlePath › title`), and
+// scripts/lib/junit-trust.ts citationsOf only credits a title whose FULL text
+// LEADS with the CC-ID (after stripping ALL-CAPS tag words). A prose wrapper
+// (`unit-08 …`) uncredits every leg (verify:unit MAJOR, #68 review round 1).
+// This mirrors the proven `e2e/captions/align-mae.spec.ts` (CC-07.3) structure.
+test.skip(CHILD, CHILD_REASON)
+test.skip(!realPipelineReady(), 'model cache / fixtures missing — run `pnpm models:fetch` + `pnpm fixtures` (setup steps, never during a test)')
 
+test.describe('CC-08.1: toolbar Align to audio (real asr.worker) flips matched words estimated→aligned', () => {
   test('CC-08.1: toolbar Align to audio (real worker) flips matched words estimated→aligned, text + cue count unchanged, exactly one undo step', async ({ page, context }) => {
     test.setTimeout(RUN_TIMEOUT_MS)
     const { counters, audit, undoBase } = await setupAlignProject(page, context)
@@ -455,7 +461,9 @@ test.describe('unit-08 align-to-audio — real asr.worker via the app toolbar', 
     expect(audit.external, 'no non-allowlisted hosts').toEqual([])
     expect(audit.canaryLeaks(), 'canary text never reaches the console').toEqual([])
   })
+})
 
+test.describe('CC-08.2: clean-cache align runs the Transcribe download confirmation + progress, then completes', () => {
   test('CC-08.2: clean cache → Align triggers the Transcribe download confirmation + progress (no instant silent fail), then completes', async ({ page, context }) => {
     test.setTimeout(RUN_TIMEOUT_MS)
     const { counters, audit, undoBase } = await setupAlignProject(page, context)
@@ -489,7 +497,9 @@ test.describe('unit-08 align-to-audio — real asr.worker via the app toolbar', 
     expect(audit.external, 'no non-allowlisted hosts').toEqual([])
     expect(audit.canaryLeaks(), 'canary text never reaches the console').toEqual([])
   })
+})
 
+test.describe('CC-08.3: forced model-load failure surfaces human "Align failed" copy + secondary code line', () => {
   test('CC-08.3 (L5 load-failure leg): a forced align model-load failure surfaces human "Align failed" copy + secondary code line, status bar clean', async ({ page, context }) => {
     test.setTimeout(5 * 60_000)
     const { audit } = await setupAlignProject(page, context, { blockModelBytes: true })
@@ -531,7 +541,9 @@ test.describe('unit-08 align-to-audio — real asr.worker via the app toolbar', 
     expect(leaked, 'no caption token appears in any failure surface (SECURITY-03)').toBe(0)
     expect(audit.canaryLeaks(), 'canary text never reaches the console').toEqual([])
   })
+})
 
+test.describe('CC-08.3: work-or-be-unavailable — honest surfacing contract on the unsupported leg', () => {
   test('CC-08.3 (L5 model-unsupported leg): work-or-be-unavailable — either the run works or it fails with the honest surfacing contract', async ({ page, context }) => {
     test.setTimeout(RUN_TIMEOUT_MS)
     const { audit } = await setupAlignProject(page, context)
@@ -562,7 +574,9 @@ test.describe('unit-08 align-to-audio — real asr.worker via the app toolbar', 
     expect(audit.external, 'no non-allowlisted hosts').toEqual([])
     expect(audit.canaryLeaks(), 'canary text never reaches the console').toEqual([])
   })
+})
 
+test.describe('CC-08.5: app-path senate-veterans align word-timing MAE within 1.5× the direct-ASR baseline', () => {
   test('CC-08.5: app-path senate-veterans align word-timing MAE stays within 1.5× the direct-ASR baseline', async ({ page, context }, testInfo) => {
     test.setTimeout(RUN_TIMEOUT_MS)
     const { counters, audit } = await setupAlignProject(page, context)
@@ -654,7 +668,9 @@ test.describe('unit-08 align-to-audio — real asr.worker via the app toolbar', 
     expect(audit.external, 'no non-allowlisted hosts').toEqual([])
     expect(audit.canaryLeaks(), 'canary text never reaches the console').toEqual([])
   })
+})
 
+test.describe('CC-08.6: a failed align applies NOTHING — no undo step, zero aligned words, text invariant', () => {
   test('CC-08.6 (regression pin): a failed align applies NOTHING — no undo step, zero aligned words, text + cue count unchanged', async ({ page, context }) => {
     test.setTimeout(5 * 60_000)
     const { audit, undoBase } = await setupAlignProject(page, context, { blockModelBytes: true })
