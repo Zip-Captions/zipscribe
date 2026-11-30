@@ -47,6 +47,9 @@ import type { StageController } from './stage'
 import { createBrowserRafDriver } from './browser-rafs'
 import { createEngineImportCaptionsService, createLocalStorageSettings, createProductionModelCache, probeDeviceCapability } from './ports'
 import { createZipscribeModelCache } from '../engine/model/adapters/browser-cache'
+import { createCanonicalCacheStore, createMirrorFetch } from '../engine/model/adapters/browser-cache'
+import { createModelCache } from '../engine/model/cache'
+import { DIAR_MODEL_REGISTRY } from '../engine/model/registry'
 import type { ModelCache } from '../engine/model/cache'
 import { hasLocalMediaLinked, markLocalMediaLinked } from './real-asr-lane'
 
@@ -395,6 +398,14 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
   // "downloaded by transcription" and "shown as cached in the panel" are one
   // truth. jobs gets the ModelCachePort over a second instance (same store).
   const modelCache = createZipscribeModelCache()
+  // unit-09 (FR-09.3, #69): the two pinned DIAR_MODEL_REGISTRY rows are NEVER
+  // fetched by the ASR cache (its registry is MODEL_REGISTRY only), so a
+  // diarize run silently degraded to all-Speaker-1. A diar-aware cache over
+  // the SAME store/mirror/fetch (byte-consistent with the worker's reads)
+  // lets the dispatch warm `ensureOffline` BOTH rows through the verified
+  // download flow (fetch + sha256 verify + all-or-nothing put) before the
+  // worker loads them.
+  const diarModelCache = createModelCache({ registry: DIAR_MODEL_REGISTRY, fetchImpl: createMirrorFetch(), cacheStore: createCanonicalCacheStore() })
   // FR-302.1: the jobs store also orchestrates translation runs — it owns the
   // per-language progress/cancel state and drives the unit-301 apply service
   // (machine track add + job-output application) over the SAME editorApp.
@@ -432,6 +443,15 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
     warmModelCache: (modelId) => {
       if (ziptest && !hasLocalMediaLinked()) return
       void modelCache.ensureOffline(modelId).catch(() => undefined)
+    },
+    // unit-09 (FR-09.3, #69): same main-thread verified-cache flow as the ASR
+    // warm, for the two DIAR rows — fire-and-forget so a diarize run makes
+    // them offline-ready (and records the real-artifact download) before the
+    // worker loads them. Guarded on the scripted lane exactly like the ASR
+    // warm (no fetch on a ziptest run without local media).
+    warmDiarModels: () => {
+      if (ziptest && !hasLocalMediaLinked()) return
+      for (const id of Object.keys(DIAR_MODEL_REGISTRY)) void diarModelCache.ensureOffline(id).catch(() => undefined)
     },
     translation: { editorApp, engine: translationEngine },
     ...(ziptest

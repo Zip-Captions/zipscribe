@@ -137,13 +137,16 @@ describe('CC-101.3: startTranscribe dispatches the exact job payload (US-2.0.4)'
     expect(transcribed?.t).toBe('transcribe')
     if (transcribed?.t === 'transcribe') {
       expect(transcribed.language, 'auto-detect passes null verbatim').toBeNull()
-      const diarized = diarizeRequests[0]
+      // unit-09 (FR-09.1, #69): the diar lane now also receives the protocol's
+      // `{ t: 'loadModels' }` post (the MODEL_UNLOADED root cause) — "exactly
+      // one diarize request" counts the DIARIZE requests, not the lane's posts.
+      const diarized = ofTag(diarizeRequests, 'diarize')[0]
       expect(diarized?.t).toBe('diarize')
       if (diarized?.t === 'diarize') {
         expect(diarized.jobId, 'same job, one pcm tee').toBe(transcribed.jobId)
         expect(diarized.sampleRate).toBe(16000)
       }
-      expect(diarizeRequests.length).toBe(1)
+      expect(ofTag(diarizeRequests, 'diarize').length).toBe(1)
     }
   })
 

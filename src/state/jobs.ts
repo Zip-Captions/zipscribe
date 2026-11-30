@@ -12,7 +12,7 @@
 
 import { createStore } from 'zustand/vanilla'
 import { immer } from 'zustand/middleware/immer'
-import type { AsrEvent, AsrRequest, Device, DiarizeRequest, EngineError, MediaEvent, MediaRequest, ModelId, Notice, PcmSource, RawSegment, Tier } from '../engine/protocol'
+import type { AsrEvent, AsrRequest, Device, DiarizeEvent, DiarizeRequest, EngineError, MediaEvent, MediaRequest, ModelId, Notice, PcmSource, RawSegment, Tier } from '../engine/protocol'
 import { MODEL_REGISTRY, TIER_DEFAULT_MODEL } from '../engine/model/registry'
 import { isAsrEngineImplemented, isPhantomAsrRow } from '../engine/model/asr-adapter-support'
 import { LARGE_DOWNLOAD_CONFIRM_BYTES } from '../engine/model/manager'
@@ -43,6 +43,21 @@ export interface EnginePort {
    * (SECURITY-03). Absent on test doubles — the frozen fakes are unaffected.
    */
   onBootFailure?(listener: (source: string) => void): () => void
+  /**
+   * unit-09 (FR-09.1, #69) EXTENDS, optional: the third channel of the
+   * per-channel fan-out — `diar:frames` and the diarize lane's coded
+   * `job:error`/`model:*` reach the state layer ONLY through here (before
+   * unit-09 the diarize worker had no listener wiring at all). Absent on the
+   * frozen doubles — their runs never dispatch a diar lane.
+   */
+  onDiarizeEvent?(listener: (event: DiarizeEvent) => void): () => void
+  /**
+   * unit-09 (FR-09.4) EXTENDS, optional: true once the diarize lane resolved
+   * to the null (ziptest scripted) worker — the slice then never awaits a
+   * diar terminal event before ending a run (the frozen [108-ADJ] injection
+   * flows stay byte-identical).
+   */
+  isDiarLaneQuiet?(): boolean
   dispose(): void
 }
 
@@ -94,6 +109,17 @@ export interface JobPhaseView {
 export interface ActiveJob {
   kind: JobKind
   jobId: string
+}
+
+/** unit-09 (FR-09.4, #69) additive: the observable state of the diarize
+ *  SUB-job riding a transcribe run. The UI derives human copy from `phase`
+ *  and renders `code` only on the secondary coded detail line — codes and
+ *  numbers, never content (SECURITY-03). */
+export type DiarPhase = 'idle' | 'loading' | 'ready' | 'running' | 'assigned' | 'failed'
+
+export interface DiarView {
+  phase: DiarPhase
+  code: string | null
 }
 
 /** unit-03 `model:confirm-required` gate (> 100 MB) surfaced to the popover. */
@@ -165,6 +191,13 @@ export interface JobsState {
    * frozen unit-108 `job-error` rendering byte-identical.
    */
   errorKind?: JobKind | null
+  /**
+   * unit-09 (FR-09.4, #69) additive: the diarize SUB-job's state for the last
+   * run dispatched with `diarize: true` (the in-panel chip renders human copy
+   * from `phase` + the code on its secondary line). Absent (frozen fixtures
+   * and non-diarize runs) → no chip, no status copy.
+   */
+  diar?: DiarView
 }
 
 export interface StartTranscribeOptions {
@@ -186,6 +219,24 @@ export interface JobsStore {
    * verbatim — never logged, never content-derived (SECURITY-03).
    */
   onEngineEvent(listener: (event: MediaEvent | AsrEvent) => void): () => void
+  /**
+   * unit-09 (FR-09.1/FR-09.2, #69) EXTENDS, optional: raw diarize-lane event
+   * tap (mirrors onEngineEvent — protocol objects verbatim, never content,
+   * SECURITY-03). The transcribe-commit service consumes `diar:frames` here.
+   */
+  onDiarizeEvent?(listener: (event: DiarizeEvent) => void): () => void
+  /**
+   * unit-09 (CC-09.2): the commit service reports the frames were APPLIED to
+   * the project (per-word speakers + auto-beta badge). No-op outside an armed
+   * diar lane.
+   */
+  setDiarAssigned?(): void
+  /**
+   * unit-09 (CC-09.4): the commit service reports a DEGENERATE diar result
+   * (no speech / a single cluster — protocol-silent worker cases) so the
+   * failure surfaces instead of a silent all-Speaker-1 success. Codes only.
+   */
+  setDiarFailure?(code: string): void
   setCapability(capability: CapabilitySnapshot): void
   setTierNotice(notice: Notice | null): void
   startTranscribe(options: StartTranscribeOptions): void
@@ -340,6 +391,14 @@ export function createJobsStore(deps: {
   modelCache: ModelCachePort
   mediaSource?: () => Promise<File>
   warmModelCache?: (modelId: string) => void
+  /**
+   * unit-09 (FR-09.3, #69): fire-and-forget offline warming of the two diar
+   * registry rows through the SAME main-thread verified-cache flow as the ASR
+   * warm (fetch + sha256 verify + all-or-nothing put). Invoked at dispatch of
+   * a `diarize: true` run; absent on test harnesses (the worker still loads
+   * its own rows — the warm only makes them offline-ready).
+   */
+  warmDiarModels?: () => void
   translation?: { editorApp: EditorApp; engine: TranslationEngine }
   /**
    * unit-304 (FR-304.1, #51): the job-output seam `project.language` rides —
@@ -497,6 +556,177 @@ export function createJobsStore(deps: {
   // fold so they correlate on the same pre-event `running` the slice uses.
   const engineTaps: ((event: MediaEvent | AsrEvent) => void)[] = []
 
+  // ── unit-09 (FR-09.1/FR-09.4, #69) the diarize SUB-job ─────────────────
+  // The diarize lane is a THIRD worker channel whose replies used to be
+  // dropped on the floor (#69's silent all-Speaker-1). The slice now folds
+  // its coded failures, holds the run's terminal `running = null` until the
+  // lane is done (never a completed status while the diar lane is still
+  // speaking), and re-posts a diarize that raced the model load (the
+  // back-to-back {loadModels} → {diarize} posts land in one worker turn, so
+  // worker-core's sessions-null branch can answer MODEL_UNLOADED before the
+  // load completes — worker-core.ts:143-148; a single honest re-post after
+  // the load's model:ready pair follows, exactly the harness self-post
+  // pattern, e2e/diarization/fixtures/harness.ts:146).
+  let diarJobId: string | null = null
+  let diarReadyCount = 0
+  let diarRetryArmed = false
+  let diarRetryUsed = false
+  let diarTransientError = false
+  let diarAwaitingFinalize = false
+  let retryDecodeJobId: string | null = null
+  const diarTaps: ((event: DiarizeEvent) => void)[] = []
+
+  /** A diar terminal is AWAITED only for a live (non-null, listener-capable)
+   *  lane — ziptest's scripted runs end on the ASR terminal exactly as before. */
+  function diarLaneLive(): boolean {
+    return deps.engine.onDiarizeEvent !== undefined && deps.engine.isDiarLaneQuiet?.() !== true
+  }
+
+  function setDiar(phase: DiarPhase, code: string | null): void {
+    store.setState((state) => {
+      state.diar = { phase, code }
+    })
+  }
+
+  /** Release the hold: the run's announced completed terminal (idempotent —
+   *  only the ASR-done that took the hold finalizes). A diar failure that
+   *  already painted `failed` keeps that phase — never a completed lie. */
+  function finalizeHeldRun(): void {
+    if (!diarAwaitingFinalize) return
+    diarAwaitingFinalize = false
+    const jobId = lastStartedJobId
+    store.setState((state) => {
+      if (jobId !== null && state.running?.jobId === jobId) state.running = null
+    })
+    if (phaseLabel === 'failed') return
+    setPhase('completed', 100)
+    completedTimer = setTimeout(() => {
+      completedTimer = undefined
+      setPhase('idle', 0)
+    }, COMPLETED_TO_IDLE_MS)
+    scheduleCacheRequery()
+  }
+
+  /** The ONE diar-failure surface (FR-09.4): coded error + chip phase, and
+   *  the held run is released (a failed diar never hangs the terminal). */
+  function surfaceDiarFailure(error: EngineError): void {
+    diarJobId = null
+    diarRetryArmed = false
+    diarTransientError = false
+    store.setState((state) => {
+      state.error = error
+      state.errorKind = state.running?.kind ?? null
+    })
+    setPhase('failed', 0, error.code)
+    setDiar('failed', error.code)
+    finalizeHeldRun()
+  }
+
+  /** Re-post the diarize that raced the load, on a FRESH decode tee (the
+   *  first stream is already drained into the failed attempt). The original
+   *  ASR decode is left running (cancel would kill the ASR feed); the retry
+   *  decode is tracked so cancel/next-start stops it. Without a mediaSource
+   *  the frozen placeholder transfer rides again. */
+  function retryDiarize(): void {
+    const jobId = lastStartedJobId
+    if (jobId === null) return
+    diarTransientError = false
+    if (store.getState().running !== null && phaseLabel === 'failed') setPhase('transcribing', 0)
+    setDiar('running', null)
+    let pcm: PcmSource = placeholderPcm()
+    if (deps.mediaSource !== undefined) {
+      const channel = new MessageChannel()
+      const decodeJobId = newJobId()
+      retryDecodeJobId = decodeJobId
+      const port = channel.port2
+      void deps
+        .mediaSource()
+        .then((file) => {
+          deps.engine.postMedia({ t: 'decode', jobId: decodeJobId, file, ports: [channel.port1] })
+        })
+        .catch(() => {
+          // No blob — the stream simply never delivers (same doctrine as openPcmStream).
+        })
+      pcm = { kind: 'stream', port }
+    }
+    deps.engine.postDiarize({ t: 'diarize', jobId, pcm, sampleRate: 16000 })
+  }
+
+  const handleDiarizeEvent = (event: DiarizeEvent): void => {
+    for (const tap of [...diarTaps]) tap(event)
+    // job-scoped correlation matches the ASR fold: a foreign jobId (orphaned
+    // lane reply) never touches the state. model:* events carry no jobId and
+    // belong to the armed diar load only.
+    if ('jobId' in event && event.jobId !== undefined && lastStartedJobId !== null && event.jobId !== lastStartedJobId) return
+    switch (event.t) {
+      case 'model:ready': {
+        if (diarJobId === null) return
+        diarReadyCount += 1
+        if (diarRetryArmed && diarReadyCount >= 2) {
+          diarRetryArmed = false
+          retryDiarize()
+        } else if (!diarRetryUsed) {
+          setDiar('ready', null)
+        }
+        return
+      }
+      case 'model:error': {
+        if (diarJobId === null) return
+        surfaceDiarFailure(event.error)
+        return
+      }
+      case 'job:error': {
+        if (diarJobId === null) return
+        if (event.error.code === 'MODEL_UNLOADED' && !diarRetryUsed && diarReadyCount < 2) {
+          // The dispatch race (see the block comment): keep the coded error
+          // observable (never silent), wait for the load, re-post once.
+          diarRetryUsed = true
+          diarRetryArmed = true
+          diarTransientError = true
+          store.setState((state) => {
+            state.error = event.error
+            state.errorKind = state.running?.kind ?? null
+          })
+          setPhase('failed', 0, event.error.code)
+          setDiar('loading', null)
+          return
+        }
+        surfaceDiarFailure(event.error)
+        return
+      }
+      case 'diar:frames': {
+        if (diarJobId === null) return
+        setDiar('running', null)
+        return
+      }
+      case 'job:done': {
+        if (diarJobId === null) return
+        diarJobId = null
+        diarRetryArmed = false
+        finalizeHeldRun()
+        return
+      }
+      default:
+        // job:progress / notice / model:progress / model:confirm-required —
+        // the ASR lane owns the status phase; the diar lane stays silent here.
+        return
+    }
+  }
+
+  /** Clear the diar SUB-job lifecycle for a new dispatch / cancel. */
+  function resetDiarLifecycle(): void {
+    diarJobId = null
+    diarReadyCount = 0
+    diarRetryArmed = false
+    diarRetryUsed = false
+    diarTransientError = false
+    diarAwaitingFinalize = false
+    if (retryDecodeJobId !== null) {
+      deps.engine.postMedia({ t: 'cancel', jobId: retryDecodeJobId })
+      retryDecodeJobId = null
+    }
+  }
+
   // ── unit-114 (FR-114.1, #60) phase machine ─────────────────────────────
   // One truthful label + one display percent, derived HERE so the printed %
   // and the status bar's `role=progressbar[aria-valuenow]` are the same
@@ -608,10 +838,22 @@ export function createJobsStore(deps: {
         // Auto-detect-tagged, so its differing detection never overwrites.
         const detected = store.getState().running?.jobId === event.jobId && autoDetectJobId === event.jobId ? (event.stats?.language ?? null) : null
         const completed = store.getState().running?.jobId === event.jobId
-        store.setState((state) => {
-          if (state.running?.jobId === event.jobId) state.running = null
-        })
+        // unit-09 (FR-09.2/FR-09.5): on a LIVE diar lane the run's terminal
+        // is the diarize sub-job's terminal too — `running` stays set (the
+        // Start affordance never frees while the lane still works) until the
+        // lane's done/error releases the hold (finalizeHeldRun). Quiet/absent
+        // lanes (ziptest, non-diarize runs) end exactly as before.
+        const holdForDiar = completed && diarJobId !== null
+        if (!holdForDiar) {
+          store.setState((state) => {
+            if (state.running?.jobId === event.jobId) state.running = null
+          })
+        }
         if (detected !== null) recordProjectLanguage(detected)
+        if (holdForDiar) {
+          diarAwaitingFinalize = true
+          return
+        }
         if (completed) {
           // unit-114 (FR-114.1): completion is an ANNOUNCED sticky terminal
           // state (never a silent fall back to the idle copy); the timed
@@ -708,6 +950,9 @@ export function createJobsStore(deps: {
 
   deps.engine.onMediaEvent(handleEvent)
   deps.engine.onAsrEvent(handleEvent)
+  // unit-09 (FR-09.1, #69): the third channel. Absent on frozen doubles →
+  // no diar lane exists on those harnesses, nothing to fold.
+  deps.engine.onDiarizeEvent?.(handleDiarizeEvent)
 
   // unit-114 (FR-114.3, #60 "worker boot failure → silent hang"): the port
   // seam reports a dead worker lane; the slice turns it into the coded
@@ -715,6 +960,18 @@ export function createJobsStore(deps: {
   // SECURITY-03) and frees the Start affordance for an honest retry. The
   // code STAYS until the next start (a doomed retry re-sets it).
   deps.engine.onBootFailure?.((source) => {
+    // unit-09 (FR-09.4): a DEAD diarize lane mid-run is a diar failure (the
+    // chip + code own it, the run's ASR result is unaffected) — never the
+    // WORKER_BOOT status surface, and never silence (the #69 shape).
+    if (source === 'diarize') {
+      if (diarJobId === null) return
+      diarJobId = null
+      diarRetryArmed = false
+      diarTransientError = false
+      setDiar('failed', 'WORKER_BOOT')
+      finalizeHeldRun()
+      return
+    }
     if (source !== 'asr') return
     store.setState((state) => {
       state.bootError = 'WORKER_BOOT'
@@ -735,6 +992,38 @@ export function createJobsStore(deps: {
         if (index >= 0) engineTaps.splice(index, 1)
       }
     },
+    onDiarizeEvent(listener: (event: DiarizeEvent) => void): () => void {
+      diarTaps.push(listener)
+      return () => {
+        const index = diarTaps.indexOf(listener)
+        if (index >= 0) diarTaps.splice(index, 1)
+      }
+    },
+    setDiarAssigned(): void {
+      // CC-09.2: frames applied by the commit service. A raced MODEL_UNLOADED
+      // this sub-job transiently carried is now disproven — clear it (the
+      // retry re-post is what produced these frames).
+      if (diarJobId === null) return
+      setDiar('assigned', null)
+      if (diarTransientError) {
+        diarTransientError = false
+        store.setState((state) => {
+          if (state.error?.code === 'MODEL_UNLOADED') {
+            state.error = null
+            state.errorKind = null
+          }
+        })
+      }
+    },
+    setDiarFailure(code: string): void {
+      // CC-09.4 (worker-silent degenerate results): failure without a worker
+      // error event — chip owns the human copy + this code.
+      if (diarJobId === null) return
+      diarJobId = null
+      diarRetryArmed = false
+      setDiar('failed', code)
+      finalizeHeldRun()
+    },
     setCapability(capability: CapabilitySnapshot): void {
       store.setState((state) => {
         state.capability = capability
@@ -751,6 +1040,9 @@ export function createJobsStore(deps: {
       const device: Device = store.getState().capability?.tier === 'T1' ? 'webgpu' : 'wasm'
       lastStartedJobId = jobId
       autoDetectJobId = options.language === null ? jobId : null
+      // unit-09 (FR-09.4): a fresh dispatch owns a fresh diar sub-job (the
+      // previous run's chip/error phase never rides over — retry starts clean).
+      resetDiarLifecycle()
       // unit-114 (FR-114.1): the job's truth starts at `downloading` 0 % —
       // the co-occurrence window (running set, no progress yet) never reads
       // `Idle` (#60). unit-114 (FR-114.3): a retry clears the boot-failure
@@ -765,6 +1057,8 @@ export function createJobsStore(deps: {
         state.errorKind = null
         state.pendingConfirmDownload = null
         state.bootError = null
+        // unit-09 (FR-09.4): no chip until THIS run's lane says otherwise.
+        state.diar = undefined
       })
       // unit-114 (FR-114.3 / FR-114.5, #50-C broken shell): the app's
       // installed service worker definitively FAILED its install (a worker
@@ -829,7 +1123,20 @@ export function createJobsStore(deps: {
         const stream = openPcmStream(jobId, options.diarize)
         deps.engine.postAsr({ t: 'transcribe', jobId, pcm: stream?.asr ?? placeholderPcm(), sampleRate: 16000, language: options.language })
         if (options.diarize) {
+          // FR-09.1 (#69 root cause 2): the protocol's `{ t: 'loadModels' }`
+          // precedes the diarize — without it worker-core answers
+          // MODEL_UNLOADED into the unwired lane and the run silently
+          // degrades to all-Speaker 1. Both posts stay back-to-back (the
+          // race they cause is folded honestly, see handleDiarizeEvent).
+          deps.engine.postDiarize({ t: 'loadModels' })
           deps.engine.postDiarize({ t: 'diarize', jobId, pcm: stream?.diarizePcm ?? placeholderPcm(), sampleRate: 16000 })
+          // FR-09.3: same-flow main-thread warm so a diar run makes the two
+          // diar rows offline-ready (verified cache), like the ASR warm.
+          deps.warmDiarModels?.()
+          // Arm the sub-job ONLY for a live lane — ziptest's null lane never
+          // replies, and the frozen injection doctrine's run-end stays the
+          // ASR terminal. Checked after the posts so lane creation has run.
+          diarJobId = diarLaneLive() ? jobId : null
         }
       }
       // FR-204.2 (unit-204 EXTENDS): offline + model NOT cached →
@@ -888,8 +1195,12 @@ export function createJobsStore(deps: {
       deps.engine.postDiarize({ t: 'cancel', jobId: running.jobId })
       deps.engine.postMedia({ t: 'cancel', jobId: running.jobId })
       cancelDecodeFor(running.jobId)
+      // unit-09: the diar sub-job dies with the run (a late diar terminal
+      // after cancel correlates out; the retry decode stops too).
+      resetDiarLifecycle()
       store.setState((state) => {
         state.running = null
+        state.diar = undefined
       })
       // unit-114 (FR-114.1): a cancelled job leaves no active phase behind.
       setPhase('idle', 0)
