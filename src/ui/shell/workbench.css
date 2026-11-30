@@ -475,6 +475,19 @@ body,
   border-radius: 4px;
 }
 
+/* unit-08 (FR-08.5, #68): the job-level download confirmation rendered by
+   the header while the popover is closed (toolbar Align-to-audio) — pinned
+   under the Transcribe button on the popover's own overlay layer
+   (.ws-popover: absolute + z-index 20) so the in-flow stage video can
+   never intercept its clicks. */
+.ws-confirm-job {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  width: 320px;
+}
+
 .ws-confirm-copy {
   margin: 0;
   color: var(--text-secondary);
