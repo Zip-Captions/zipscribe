@@ -66,6 +66,7 @@ qualify at release (owner ruling 2026-11-09). Process evidence:
 | unit-05-transcription-pipeline | dev | unit-03, unit-04 |
 | unit-06-speaker-diarization | dev | unit-05 |
 | unit-07-caption-import | dev | unit-01, unit-05 |
+| unit-08-align-to-audio | dev | unit-05, unit-07 |
 
 ## Risks
 

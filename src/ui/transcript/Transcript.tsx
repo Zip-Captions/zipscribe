@@ -50,7 +50,7 @@ import type { QcIssue, QcIssueCode } from '../../engine/captions/qc'
 import { isRtlTrack } from '../../engine/export/cue-model'
 import type { EditorApp } from '../../state/history'
 import type { JobsStore, JobsState } from '../../state/jobs'
-import { defaultModelForTier } from '../../state/jobs'
+import { resolveAlignModel } from '../../state/jobs'
 import type { SettingsStore } from '../../state/settings'
 import type { RafDriver } from '../../state/services/playback/arbitrator'
 import { formatTimecode } from '../format'
@@ -747,7 +747,10 @@ export function Transcript(props: TranscriptProps): ReactElement {
     setAlignErrorCode(null)
     const prefs = settings?.getState().transcribe
     const state = jobsStore.getState()
-    const modelId = prefs?.modelId ?? state.modelOptions.find((option) => option.offlineReady)?.id ?? defaultModelForTier(state.capability?.tier)
+    // FR-08.2 route (a) / #68: resolve through the worker-compatible chain
+    // (the popover's own resolution, phantom-filtered) — never a non-whisper
+    // tier default through the whisper-only worker loader.
+    const modelId = resolveAlignModel(state.modelOptions, state.capability?.tier, prefs?.modelId)
     jobs.startTranscribe({ language: prefs?.language ?? null, modelId, diarize: false, mode: 'align' })
   }
 
@@ -913,8 +916,16 @@ export function Transcript(props: TranscriptProps): ReactElement {
               </span>
             )}
             {alignErrorCode !== null && (
+              // FR-08.3 (US-08.1, #68): human copy is the PRIMARY line (the
+              // chip's own text nodes, no code token); the EngineError code
+              // rides a visible SECONDARY detail element (codes/numbers only,
+              // never `detail` — SECURITY-03), kept out of the status-bar
+              // user copy by the jobs slice's align-owned error slot.
               <span data-testid="transcript-align-error" role="status" className="ts-align-error" data-code={alignErrorCode}>
-                {`Align failed (${alignErrorCode}) — nothing applied`}
+                {'Align failed — nothing applied'}
+                <span data-testid="transcript-align-error-detail" className="ts-align-error-detail">
+                  {alignErrorCode}
+                </span>
               </span>
             )}
           </span>

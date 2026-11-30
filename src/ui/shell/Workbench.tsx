@@ -731,6 +731,14 @@ function StatusBar({ jobsState, persistence }: { jobsState: JobsState; persisten
   const phase = phaseView?.phase ?? 'idle'
   const active = ACTIVE_JOB_PHASES.includes(phase)
   const codedFailure = jobsState.bootError ?? jobsState.error?.code ?? null
+  // unit-08 (FR-08.3, #68): a failed ALIGN job never appends the raw
+  // EngineErrorCode as status-bar user copy — the human copy + secondary
+  // coded detail belong to the in-panel align chip (`transcript-align-error`,
+  // US-08.1); the failed PHASE copy above stays (unit-114 phase machine).
+  // The frozen `job-error` contract is untouched for every other owner
+  // (transcribe failures and no-running-job/late errors render the code,
+  // CC-108.6; a boot failure always codes, unit-114).
+  const alignFailureCodes = jobsState.bootError == null && jobsState.error !== null && jobsState.errorKind === 'align'
   let copy: string
   if (phase === 'completed') {
     copy = `completed · ${tier} · ${cacheCopy(jobsState)}`
@@ -760,7 +768,7 @@ function StatusBar({ jobsState, persistence }: { jobsState: JobsState; persisten
           style={{ ['--ws-progress' as string]: `${phaseView.percent}%` }}
         />
       )}
-      {(jobsState.error !== null || jobsState.bootError != null) && <span data-testid="job-error">{codedFailure}</span>}
+      {(jobsState.error !== null || jobsState.bootError != null) && !alignFailureCodes && <span data-testid="job-error">{codedFailure}</span>}
       {persistence !== undefined && <SaveStateIndicator persistence={persistence} />}
     </footer>
   )
@@ -840,6 +848,11 @@ export function Workbench(props: WorkbenchProps): ReactNode {
   const { project: currentProject } = useSnapshot(project)
   const [tab, setTab] = useState<SidebarTab>('subtitles')
   const [popoverOpen, setPopoverOpen] = useState(false)
+  // FR-08.5 (unit-08, #68): the unit-03 > 100 MB gate of a RUNNING job,
+  // rendered by the header when the popover is closed (single source: the
+  // jobs slice's `pendingConfirmDownload`; the same affordance +
+  // `confirmModelDownload` flow the popover hosts).
+  const pendingJobConfirm = jobsState.pendingConfirmDownload
   // FR-204.4 (unit-204): the Offline models panel open state lives here so
   // both the ⋯ menu (PwaChrome) and the TranscribePopover fast-fail
   // suggestion open the SAME panel. Only reachable when the pwa slot mounts.
@@ -1189,6 +1202,30 @@ export function Workbench(props: WorkbenchProps): ReactNode {
           </button>
           {popoverOpen && currentProject !== null && (
             <TranscribePopover jobs={jobs} jobsState={jobsState} hasCaptions={currentProject.blocks.length > 0} offlineSuggestion={props.pwa !== undefined ? { open: () => setModelsPanelOpen(true) } : undefined} />
+          )}
+          {/* FR-08.5 (US-08.1, #68): a job's > 100 MB `model:confirm-required`
+              gate is answered with the SAME Transcribe download confirmation
+              (same affordance, same `jobs.confirmModelDownload` flow) while
+              the popover is closed — the toolbar Align-to-audio run must ask
+              for the download exactly as Start does, never collapse into an
+              instant fail. While the popover is OPEN its own confirmation is
+              the single instance (identical markup, no duplicate surface). */}
+          {!popoverOpen && jobsState.running !== null && pendingJobConfirm !== null && (
+            <div data-testid="model-download-confirm" role="alertdialog" aria-label="Model download confirmation" className="ws-confirm ws-confirm-job">
+              <p className="ws-confirm-copy">
+                {pendingJobConfirm.model} is not cached yet — {Math.round(pendingJobConfirm.bytes / 1_000_000)} MB downloads on first use.
+              </p>
+              <button
+                type="button"
+                data-testid="model-download-confirm-button"
+                className="ws-button ws-button-primary"
+                onClick={() => {
+                  jobs.confirmModelDownload(pendingJobConfirm.model)
+                }}
+              >
+                Download and continue
+              </button>
+            </div>
           )}
         </span>
         <button
