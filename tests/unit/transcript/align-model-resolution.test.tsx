@@ -19,7 +19,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, test } from 'vitest'
-import { createJobsStore } from '@state/jobs'
+import { createJobsStore, resolveAlignModel } from '@state/jobs'
+import type { ModelOptionView } from '@state/jobs'
 import { createSettingsStore } from '@state/settings'
 import { MODEL_REGISTRY } from '@engine/model/registry'
 import { isPhantomAsrRow, registrySizeLabel } from '@engine/model/asr-adapter-support'
@@ -106,4 +107,55 @@ describe('CC-08.4 (L2): align model resolution — worker-loadable across tiers'
       }
     })
   }
+})
+
+const WHISPER_BASE: ModelId = 'whisper-base_timestamped@608c49e6'
+const WHISPER_TINY: ModelId = 'whisper-tiny_timestamped@51724429'
+const SHERPA: ModelId = 'sherpa-zipformer-en-int8@11a70a47'
+const CACTUS: ModelId = 'cactus-whistle@b358ddad'
+
+function option(id: ModelId, offlineReady: boolean): ModelOptionView {
+  return { id, sizeLabel: registrySizeLabel(MODEL_REGISTRY[id]!.approxBytes), offlineReady, languages: ['en'] }
+}
+
+describe('CC-08.4 (L1): resolveAlignModel — the whole worker-compatible chain', () => {
+  test('CC-08.4: a worker-loadable preferred model wins over every other leg', () => {
+    expect(resolveAlignModel([option(WHISPER_TINY, true)], 'T2', WHISPER_BASE)).toBe(WHISPER_BASE)
+  })
+  test('CC-08.4: a phantom preferred model is skipped, never posted to the whisper-only worker', () => {
+    expect(resolveAlignModel([], 'T2', SHERPA)).toBe(WHISPER_BASE)
+  })
+  test('CC-08.4: an offline-ready loadable row wins over the first offered row', () => {
+    expect(resolveAlignModel([option(WHISPER_TINY, false), option(WHISPER_BASE, true)], 'T1', null)).toBe(WHISPER_BASE)
+  })
+  test('CC-08.4: with nothing cached the first offered loadable row answers', () => {
+    expect(resolveAlignModel([option(WHISPER_TINY, false), option(WHISPER_BASE, false)], 'T1', null)).toBe(WHISPER_TINY)
+  })
+  test('CC-08.4: every offered row phantom → NEVER a phantom tier default (T3 cactus), the worker-compatible registry row answers', () => {
+    expect(resolveAlignModel([option(SHERPA, true), option(CACTUS, true)], 'T3', null)).toBe(WHISPER_BASE)
+  })
+})
+
+describe('CC-08.3 (L1): the error slot remembers its owner — align failures are chip-owned', () => {
+  test('CC-08.3: a job:error on a running align job records errorKind=align; a transcribe failure records transcribe; the next start clears the slot', () => {
+    const engine = createProbingEngine()
+    const jobs = createJobsStore({ engine, modelCache: createFakeModelCache([]) })
+    jobs.setCapability({ tier: 'T1', reasons: [] })
+
+    jobs.startTranscribe({ language: null, modelId: WHISPER_BASE, diarize: false, mode: 'align' })
+    const alignJobId = jobs.getState().running?.jobId
+    expect(alignJobId, 'the align run is the running job').toBeDefined()
+    engine.emitAsr({ t: 'job:error', jobId: alignJobId!, error: { code: 'MODEL_LOAD_FAILED', retryable: false, detail: 'phantom row' } })
+    expect(jobs.getState().error?.code, 'the coded failure is recorded').toBe('MODEL_LOAD_FAILED')
+    expect(jobs.getState().errorKind, 'the align failure owns the error slot (status bar defers to the chip)').toBe('align')
+    expect(jobs.getState().running, 'the failed run is terminal').toBeNull()
+
+    jobs.startTranscribe({ language: null, modelId: WHISPER_BASE, diarize: false, mode: 'transcribe' })
+    expect(jobs.getState().error, 'the next start clears the error slot').toBeNull()
+    expect(jobs.getState().errorKind, 'the next start clears the owner').toBeNull()
+    const transcribeJobId = jobs.getState().running?.jobId
+    expect(transcribeJobId, 'the transcribe run is the running job').toBeDefined()
+    engine.emitAsr({ t: 'job:error', jobId: transcribeJobId!, error: { code: 'DECODE_STALL', retryable: true, detail: 'x' } })
+    expect(jobs.getState().errorKind, 'a transcribe failure keeps its code in the status bar (frozen job-error contract)').toBe('transcribe')
+  })
 })
