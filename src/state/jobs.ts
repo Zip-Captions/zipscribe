@@ -34,6 +34,14 @@ export interface EnginePort {
   postDiarize(request: DiarizeRequest): void
   onMediaEvent(listener: (event: MediaEvent) => void): () => void
   onAsrEvent(listener: (event: AsrEvent) => void): () => void
+  /**
+   * unit-114 (FR-114.3, #60 "worker boot failure → silent hang") EXTENDS,
+   * optional: fired when a worker lane died at boot (module script error)
+   * or a request is posted to a dead lane. The slice turns it into the
+   * coded `WORKER_BOOT` failure surface (status bar + popover), codes only
+   * (SECURITY-03). Absent on test doubles — the frozen fakes are unaffected.
+   */
+  onBootFailure?(listener: (source: string) => void): () => void
   dispose(): void
 }
 
@@ -67,6 +75,20 @@ export interface ModelOptionView {
 }
 
 export type JobKind = 'transcribe' | 'align'
+
+/** unit-114 (FR-114.1, #60) additive phase machine — the status bar renders
+ *  ONE truthful label from this, never an `Idle · transcribing` co-occurrence.
+ *  Labels are the spec-pinned set; `code` carries the failure code only
+ *  (SECURITY-03). */
+export type JobPhase = 'idle' | 'downloading' | 'warming' | 'transcribing' | 'aligning' | 'completed' | 'failed'
+
+export interface JobPhaseView {
+  phase: JobPhase
+  /** Monotonic per-phase display percent (0..100, pre-derived so the
+   *  printed % and the `role=progressbar[aria-valuenow]` are one value). */
+  percent: number
+  code: string | null
+}
 
 export interface ActiveJob {
   kind: JobKind
@@ -119,6 +141,20 @@ export interface JobsState {
   /** FR-302.1: whether the built-in Translator is usable here — drives the
    *  Languages-section gating copy. Set by `refreshAvailability`. */
   translationSupport: 'unknown' | 'supported' | 'unsupported'
+  /**
+   * unit-114 (FR-114.1, #60) additive: the single truthful phase the status
+   * bar renders (never an `Idle · transcribing` co-occurrence, never the
+   * audio-clock % artifact — the slice derives a monotonic per-phase display
+   * percent capped by the committed-segments frontier). Absent on frozen
+   * hand-built fixtures → the status bar falls back to the legacy copy.
+   */
+  statusPhase?: JobPhaseView
+  /**
+   * unit-114 (FR-114.3) additive: the coded worker/boot failure
+   * (`WORKER_BOOT`) surfaced by the EnginePort seam. Rendered codes-only;
+   * cleared by the next `startTranscribe` retry.
+   */
+  bootError?: string | null
 }
 
 export interface StartTranscribeOptions {
@@ -162,6 +198,35 @@ export interface RunTranslationOptions {
 }
 
 /** Registry default for a tier (unit-02 CC-02.11 spike recommendation); T4/unknown → the T1 row. */
+// unit-114 (FR-114.3 / FR-114.5, #50-C broken shell): the PWA layer marks
+// when the app's installed service worker goes REDUNDANT without ever
+// controlling (failed precache install — the stale/chunk-poisoned shell).
+// Chromium deletes such a registration outright, so the only page-visible
+// signal is workbox-window's `redundant` event; `startTranscribe` consults
+// this flag to surface a coded WORKER_BOOT instead of an inert-silent Start.
+let serviceWorkerInstallBroken = false
+
+/** Mark the installed SW as definitively broken (failed install). Called by
+ *  the PWA layer's workbox-window `redundant` listener when no worker ever
+ *  controlled. Idempotent. */
+export function markServiceWorkerInstallBroken(): void {
+  serviceWorkerInstallBroken = true
+}
+
+/** True once a failed install was observed this document (fresh per reload). */
+export function isServiceWorkerInstallBroken(): boolean {
+  return serviceWorkerInstallBroken
+}
+
+// The PWA boot (PROD build) registers the SW; without that expectation the
+// Start-time `ready` probe below is a no-op (dev has no SW by contract).
+let serviceWorkerRegistrationExpected = false
+
+/** Called once by the PWA layer when the production SW registration ran. */
+export function expectServiceWorkerRegistration(): void {
+  serviceWorkerRegistrationExpected = true
+}
+
 export function defaultModelForTier(tier: Tier | null | undefined): ModelId {
   return TIER_DEFAULT_MODEL[tier === 'T1' || tier === 'T2' || tier === 'T3' ? tier : 'T1']
 }
@@ -178,7 +243,22 @@ const INITIAL_STATE: JobsState = {
   pendingConfirmDownload: null,
   translation: {},
   translationSupport: 'unknown',
+  statusPhase: { phase: 'idle', percent: 0, code: null },
+  bootError: null,
 }
+
+// unit-114 (FR-114.1): the announced `completed` terminal state is sticky —
+// it reverts to the legacy idle copy only after a bounded dwell so late
+// samplers still see the announcement (#60: completion was never announced;
+// the frozen e2e completion pins poll the legacy `no model` copy up to
+// 300 s, so the dwell stays far inside both envelopes: ≥ the L5 settle
+// window ≈ 11 s, ≪ the frozen 300 s poll).
+const COMPLETED_TO_IDLE_MS = 20_000
+
+// unit-114 (FR-114.1 cache truth, #60 vs #71): bounded re-query offsets
+// after a completed download (`job:done` / `model:ready`) so the status bar
+// consumes unit-206's single-source cache state without polling forever.
+const CACHE_REQUERY_DELAYS_MS: readonly number[] = [0, 300, 1_200]
 
 function sizeLabel(approxBytes: number): string {
   if (approxBytes >= 1_000_000_000) return `${(approxBytes / 1_000_000_000).toFixed(1)} GB`
@@ -370,21 +450,107 @@ export function createJobsStore(deps: {
   // fold so they correlate on the same pre-event `running` the slice uses.
   const engineTaps: ((event: MediaEvent | AsrEvent) => void)[] = []
 
+  // ── unit-114 (FR-114.1, #60) phase machine ─────────────────────────────
+  // One truthful label + one display percent, derived HERE so the printed %
+  // and the status bar's `role=progressbar[aria-valuenow]` are the same
+  // value (FR-114.1 status/aria alignment). The raw worker % (an audio-clock
+  // artifact on the real lane — #60's "98 % with 1/20 rows") is clamped
+  // monotonic per phase and additionally capped by the committed-segments
+  // frontier: with segments on screen the % never claims more of the audio
+  // than has actually streamed into rows.
+  let phaseLabel: JobPhase = 'idle'
+  let phaseCeiling = 0
+  let maxTotalSec = 0
+  let completedTimer: ReturnType<typeof setTimeout> | undefined
+  const cacheRequeryTimers: ReturnType<typeof setTimeout>[] = []
+
+  function clearCompletedTimer(): void {
+    if (completedTimer !== undefined) {
+      clearTimeout(completedTimer)
+      completedTimer = undefined
+    }
+  }
+
+  function setPhase(phase: JobPhase, percent: number, code: string | null = null): void {
+    clearCompletedTimer()
+    let next = Math.min(100, Math.max(0, Number.isFinite(percent) ? percent : 0))
+    if (phase === phaseLabel) next = Math.max(phaseCeiling, next)
+    else phaseCeiling = 0
+    phaseLabel = phase
+    phaseCeiling = next
+    const view: JobPhaseView = { phase, percent: Math.round(next), code }
+    store.setState((state) => {
+      state.statusPhase = view
+    })
+  }
+
+  /** Re-query the single-source model cache (unit-206) after a completed
+   *  download — bounded, code-only (SECURITY-03). */
+  function refreshCacheTruth(): void {
+    void deps.modelCache
+      .listCached()
+      .then((cached) => {
+        const cachedSet = new Set(cached)
+        const options: ModelOptionView[] = Object.values(MODEL_REGISTRY).map((spec) => ({
+          id: spec.id,
+          sizeLabel: sizeLabel(spec.approxBytes),
+          offlineReady: cachedSet.has(spec.id),
+          languages: spec.languages,
+        }))
+        store.setState((state) => {
+          // Immer's draft widens `readonly string[]` to mutable; the view
+          // object is freshly built per hydration, so the widening is inert.
+          state.modelOptions = options as typeof state.modelOptions
+        })
+      })
+      .catch(() => {
+        // Cache unreadable — keep the last hydrated truth.
+      })
+  }
+
+  function scheduleCacheRequery(): void {
+    for (const delay of CACHE_REQUERY_DELAYS_MS) {
+      cacheRequeryTimers.push(setTimeout(refreshCacheTruth, delay))
+    }
+  }
+
+  /** unit-114 (FR-114.1): display percent for one `job:progress` event —
+   *  the raw ratio, capped at the committed-segments frontier. */
+  function progressPercent(processedSec: number, totalSec: number): number {
+    if (totalSec > 0) maxTotalSec = Math.max(maxTotalSec, totalSec)
+    let percent = totalSec > 0 ? (processedSec / totalSec) * 100 : 0
+    const segments = store.getState().segments
+    if (segments.length > 0 && maxTotalSec > 0) {
+      let frontier = 0
+      for (const segment of segments) frontier = Math.max(frontier, segment.end)
+      percent = Math.min(percent, (frontier / maxTotalSec) * 100)
+    }
+    return percent
+  }
+
   const handleEvent = (event: MediaEvent | AsrEvent): void => {
     for (const tap of [...engineTaps]) tap(event)
     switch (event.t) {
-      case 'job:progress':
+      case 'job:progress': {
+        // MAJOR-1 (review R2): correlate by the running jobId exactly as
+        // job:segments (:198), job:error and job:done do — a stale or late
+        // progress event from an orphaned/finished job must never overwrite
+        // the displayed %. Before the store ever started a job there is no
+        // correlation target to filter against (frozen pre-start progress
+        // pins fold verbatim — same never-started exception as segments).
+        const correlated = lastStartedJobId === null || store.getState().running?.jobId === event.jobId
         store.setState((state) => {
-          // MAJOR-1 (review R2): correlate by the running jobId exactly as
-          // job:segments (:198), job:error and job:done do — a stale or late
-          // progress event from an orphaned/finished job must never overwrite
-          // the displayed %. Before the store ever started a job there is no
-          // correlation target to filter against (frozen pre-start progress
-          // pins fold verbatim — same never-started exception as segments).
           if (lastStartedJobId !== null && state.running?.jobId !== event.jobId) return
           state.progress = { processedSec: event.processedSec, totalSec: event.totalSec }
         })
+        if (correlated && store.getState().running !== null) {
+          // unit-114 (FR-114.1): the phase follows the RUNNING job's kind —
+          // a progress event never flips a completed/failed terminal state
+          // (running is null there, so it is dropped above: sticky terminal).
+          setPhase(store.getState().running?.kind === 'align' ? 'aligning' : 'transcribing', progressPercent(event.processedSec, event.totalSec))
+        }
         return
+      }
       case 'job:done': {
         // unit-304 (CC-304.2): an Auto-detect run's reported language rides
         // in as JOB OUTPUT. Correlation is EXACTLY the running-jobId filter
@@ -394,24 +560,42 @@ export function createJobsStore(deps: {
         // nothing (the engine never spoke). An explicit-start job is not
         // Auto-detect-tagged, so its differing detection never overwrites.
         const detected = store.getState().running?.jobId === event.jobId && autoDetectJobId === event.jobId ? (event.stats?.language ?? null) : null
+        const completed = store.getState().running?.jobId === event.jobId
         store.setState((state) => {
           if (state.running?.jobId === event.jobId) state.running = null
         })
         if (detected !== null) recordProjectLanguage(detected)
+        if (completed) {
+          // unit-114 (FR-114.1): completion is an ANNOUNCED sticky terminal
+          // state (never a silent fall back to the idle copy); the timed
+          // revert to the legacy idle copy happens only after the dwell, and
+          // the cache truth re-query consumes the completed download
+          // (unit-206 single source — #60's `no model · cache empty` lie).
+          setPhase('completed', 100)
+          completedTimer = setTimeout(() => {
+            completedTimer = undefined
+            setPhase('idle', 0)
+          }, COMPLETED_TO_IDLE_MS)
+          scheduleCacheRequery()
+        }
         return
       }
-      case 'job:error':
+      case 'job:error': {
+        const runningBefore = store.getState().running
+        const applies = runningBefore === null || runningBefore.jobId === event.jobId
         store.setState((state) => {
           // SM.3 (adversary adjudication): only the running job may own the
           // error slot — a stale job:error from an orphaned job is ignored
-          // exactly like job:done already filters by jobId. With no job
+          // exactly like job:done/job:error already filters by jobId. With no job
           // running the error still records (contract: job:error updates
           // state — the late error-after-done pin, SM.5).
           if (state.running !== null && state.running.jobId !== event.jobId) return
           state.error = event.error
           if (state.running?.jobId === event.jobId) state.running = null
         })
+        if (applies) setPhase('failed', 0, event.error.code)
         return
+      }
       case 'notice':
         store.setState((state) => {
           state.notices.push(event.notice)
@@ -436,6 +620,18 @@ export function createJobsStore(deps: {
           state.pendingConfirmDownload = { model: event.model, bytes: event.bytes }
         })
         return
+      case 'model:progress': {
+        // unit-114 (FR-114.1): the job's own model load moves the label —
+        // download bytes → `downloading`, warm-up → `warming`. Honored only
+        // once a job has been dispatched (a panel download on an idle app
+        // is the panel's own surface, never a job lie) and never over a
+        // terminal state.
+        if (lastStartedJobId === null) return
+        if (phaseLabel === 'completed' || phaseLabel === 'failed') return
+        const percent = event.total !== undefined && event.total > 0 ? (event.received / event.total) * 100 : phaseCeiling
+        setPhase(event.phase === 'download' ? 'downloading' : 'warming', percent)
+        return
+      }
       case 'model:ready':
         // Review r1 (finding 3): the gate-owner load for this model COMPLETED
         // (the worker already moved the bytes on develop's streaming profile)
@@ -443,6 +639,13 @@ export function createJobsStore(deps: {
         // ("used once → offline-ready"). State unchanged; model:* events
         // otherwise stay owned by the popover/intake slices (default case).
         releaseDeferredWarm(event.model)
+        if (store.getState().running !== null && phaseLabel !== 'completed' && phaseLabel !== 'failed') {
+          // unit-114 (FR-114.1): bytes landed, warm-up done — the first
+          // `job:progress` flips the label to transcribing.
+          setPhase('warming', 100)
+        }
+        // unit-114 (cache truth): the verified cache changed — bounded re-query.
+        scheduleCacheRequery()
         return
       default:
         // media:probed / peaks:chunk / decode:support / vad:segments /
@@ -455,20 +658,21 @@ export function createJobsStore(deps: {
   deps.engine.onMediaEvent(handleEvent)
   deps.engine.onAsrEvent(handleEvent)
 
-  void deps.modelCache.listCached().then((cached) => {
-    const cachedSet = new Set(cached)
-    const options: ModelOptionView[] = Object.values(MODEL_REGISTRY).map((spec) => ({
-      id: spec.id,
-      sizeLabel: sizeLabel(spec.approxBytes),
-      offlineReady: cachedSet.has(spec.id),
-      languages: spec.languages,
-    }))
+  // unit-114 (FR-114.3, #60 "worker boot failure → silent hang"): the port
+  // seam reports a dead worker lane; the slice turns it into the coded
+  // WORKER_BOOT failure (status bar + popover render it codes-only,
+  // SECURITY-03) and frees the Start affordance for an honest retry. The
+  // code STAYS until the next start (a doomed retry re-sets it).
+  deps.engine.onBootFailure?.((source) => {
+    if (source !== 'asr') return
     store.setState((state) => {
-      // Immer's draft widens `readonly string[]` to mutable; the view object
-      // is freshly built per hydration, so the widening is inert.
-      state.modelOptions = options as typeof state.modelOptions
+      state.bootError = 'WORKER_BOOT'
+      state.running = null
     })
+    setPhase('failed', 0, 'WORKER_BOOT')
   })
+
+  refreshCacheTruth()
 
   return {
     getState: store.getState,
@@ -496,13 +700,63 @@ export function createJobsStore(deps: {
       const device: Device = store.getState().capability?.tier === 'T1' ? 'webgpu' : 'wasm'
       lastStartedJobId = jobId
       autoDetectJobId = options.language === null ? jobId : null
+      // unit-114 (FR-114.1): the job's truth starts at `downloading` 0 % —
+      // the co-occurrence window (running set, no progress yet) never reads
+      // `Idle` (#60). unit-114 (FR-114.3): a retry clears the boot-failure
+      // code (re-set by the port if the lane is still dead).
+      maxTotalSec = 0
+      setPhase('downloading', 0)
       store.setState((state) => {
         state.running = { kind: options.mode === 'align' ? 'align' : 'transcribe', jobId }
         state.segments = []
         state.progress = null
         state.error = null
         state.pendingConfirmDownload = null
+        state.bootError = null
       })
+      // unit-114 (FR-114.3 / FR-114.5, #50-C broken shell): the app's
+      // installed service worker definitively FAILED its install (a worker
+      // existed at some point — this is the PROD registration — but none
+      // survives: no active, no installing, no waiting). That is the exact
+      // stale/chunk-poisoned precache state behind "0.0 kB asr.worker →
+      // Start does nothing, silently": the installed shell cannot boot its
+      // lanes reliably. Surface it as a coded WORKER_BOOT at Start (≤ 2 s —
+      // a single async read), never a silent inert Start. A still-installing
+      // worker (slow first visit) is NOT a failure and is skipped; with no
+      // SW at all (dev, or the PROD registration never ran) the probe is a
+      // no-op like every other pwa surface.
+      const surfaceBrokenShell = (): void => {
+        if (store.getState().running !== null && store.getState().running?.jobId !== jobId) return
+        store.setState((state) => {
+          state.bootError = 'WORKER_BOOT'
+          if (state.running?.jobId === jobId) state.running = null
+        })
+        setPhase('failed', 0, 'WORKER_BOOT')
+      }
+      if (isServiceWorkerInstallBroken()) {
+        surfaceBrokenShell()
+      } else if (serviceWorkerRegistrationExpected && typeof navigator !== 'undefined' && navigator.serviceWorker?.ready !== undefined) {
+        // The deterministic witness: a healthy PROD install resolves `ready`
+        // (an activated worker) long before Start — intake always outlasts a
+        // localhost precache install. A failed install NEVER resolves it.
+        // Only "still unresolved 1.2 s into Start" AND "no worker anywhere"
+        // is a broken shell; a still-pending install shows installing or
+        // waiting and is honestly not a failure.
+        void Promise.race([
+          navigator.serviceWorker.ready.then(() => 'ready' as const),
+          new Promise<'timeout'>((resolve) => {
+            setTimeout(() => resolve('timeout'), 1200)
+          }),
+        ])
+          .then(async (outcome) => {
+            if (outcome === 'ready') return
+            const registration = (await navigator.serviceWorker.getRegistration?.()) ?? null
+            if (registration !== null && (registration.active !== null || registration.installing !== null || registration.waiting !== null)) return
+            markServiceWorkerInstallBroken()
+            surfaceBrokenShell()
+          })
+          .catch(() => undefined)
+      }
       // CC-304.1 (#51): an explicit Language selection is recorded at Start —
       // before any worker event — through the job-output seam (applyWithout-
       // History, the transcribe-commit pattern). Never an undoable command.
@@ -547,6 +801,9 @@ export function createJobsStore(deps: {
             state.error = { code: 'NETWORK', retryable: true, detail: 'offline_model_missing' }
             if (state.running?.jobId === jobId) state.running = null
           })
+          // unit-114 (FR-114.1): the coded fast-fail is a failed terminal
+          // state — never a job that stays visibly 'downloading' forever.
+          if (store.getState().running === null || store.getState().running?.jobId === jobId) setPhase('failed', 0, 'NETWORK')
         })
         return
       }
@@ -579,6 +836,8 @@ export function createJobsStore(deps: {
       store.setState((state) => {
         state.running = null
       })
+      // unit-114 (FR-114.1): a cancelled job leaves no active phase behind.
+      setPhase('idle', 0)
     },
     confirmModelDownload(model: ModelId): void {
       // Review r1 (finding 3): record the user's acceptance of the > 100 MB
