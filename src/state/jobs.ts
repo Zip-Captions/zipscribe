@@ -14,6 +14,7 @@ import { createStore } from 'zustand/vanilla'
 import { immer } from 'zustand/middleware/immer'
 import type { AsrEvent, AsrRequest, Device, DiarizeRequest, EngineError, MediaEvent, MediaRequest, ModelId, Notice, PcmSource, RawSegment, Tier } from '../engine/protocol'
 import { MODEL_REGISTRY, TIER_DEFAULT_MODEL } from '../engine/model/registry'
+import { isAsrEngineImplemented, isPhantomAsrRow } from '../engine/model/asr-adapter-support'
 import { LARGE_DOWNLOAD_CONFIRM_BYTES } from '../engine/model/manager'
 import { newJobId } from './ids'
 import type { EditorApp } from '@state/history'
@@ -155,6 +156,15 @@ export interface JobsState {
    * cleared by the next `startTranscribe` retry.
    */
   bootError?: string | null
+  /**
+   * unit-08 (FR-08.3, #68) additive: the job kind that OWNED the current
+   * `error` slot — an `align` failure keeps the raw `EngineErrorCode` out of
+   * the status-bar user copy (the in-panel align chip owns the human copy +
+   * the secondary coded detail, US-08.1). `null` (frozen hand-built
+   * fixtures, no-running-job/late errors, transcribe failures) keeps the
+   * frozen unit-108 `job-error` rendering byte-identical.
+   */
+  errorKind?: JobKind | null
 }
 
 export interface StartTranscribeOptions {
@@ -231,6 +241,42 @@ export function defaultModelForTier(tier: Tier | null | undefined): ModelId {
   return TIER_DEFAULT_MODEL[tier === 'T1' || tier === 'T2' || tier === 'T3' ? tier : 'T1']
 }
 
+/**
+ * unit-08 (FR-08.2 route (a), #68): the align run's model resolution — the
+ * SAME worker-compatible chain the working Transcribe popover Start path uses
+ * (`TranscribePopover.resolveModel`: offline-ready row → first offered row →
+ * tier default), filtered to rows the ASR worker can actually load. The
+ * worker builds ONLY the transformers.js/whisper pipeline for every id
+ * (`asr.worker handleLoadModel` — asr-adapter-support.ts is the loadability
+ * truth), so a non-whisper tier default (T2 sherpa / T3 cactus) would throw
+ * `model_load_failed` and apply nothing: the #68 defect. NEVER a row the
+ * worker cannot load; when every candidate is phantom, the worker-compatible
+ * registry row answers (work-or-be-unavailable — the honest load-failure leg
+ * fires only for a genuinely unloadable resolution, CC-08.3/CC-08.4).
+ * `preferredModelId` (the remembered transcribe pref) participates only if
+ * the registry proves it worker-loadable — prefs have zero production
+ * callers today (`settings.setTranscribePrefs`), so the cache/options legs
+ * normally decide.
+ */
+export function resolveAlignModel(options: readonly ModelOptionView[], tier: Tier | null | undefined, preferredModelId?: ModelId | null): ModelId {
+  if (preferredModelId !== undefined && preferredModelId !== null) {
+    const preferred = MODEL_REGISTRY[preferredModelId]
+    if (preferred !== undefined && isAsrEngineImplemented(preferred.engine)) return preferredModelId
+  }
+  const loadable = options.filter((option) => !isPhantomAsrRow(option.id, option.sizeLabel))
+  const ready = loadable.find((option) => option.offlineReady)
+  if (ready !== undefined) return ready.id
+  const offered = loadable[0]
+  if (offered !== undefined) return offered.id
+  const tierDefault = defaultModelForTier(tier)
+  const tierSpec = MODEL_REGISTRY[tierDefault]
+  if (tierSpec !== undefined && isAsrEngineImplemented(tierSpec.engine)) return tierDefault
+  for (const spec of Object.values(MODEL_REGISTRY)) {
+    if (isAsrEngineImplemented(spec.engine)) return spec.id
+  }
+  return tierDefault
+}
+
 const INITIAL_STATE: JobsState = {
   capability: null,
   tierNotice: null,
@@ -245,6 +291,7 @@ const INITIAL_STATE: JobsState = {
   translationSupport: 'unknown',
   statusPhase: { phase: 'idle', percent: 0, code: null },
   bootError: null,
+  errorKind: null,
 }
 
 // unit-114 (FR-114.1): the announced `completed` terminal state is sticky —
@@ -591,6 +638,10 @@ export function createJobsStore(deps: {
           // state — the late error-after-done pin, SM.5).
           if (state.running !== null && state.running.jobId !== event.jobId) return
           state.error = event.error
+          // unit-08 (FR-08.3): the error slot remembers WHO failed — an align
+          // failure surfaces through the in-panel chip (human copy primary,
+          // code secondary), never as a raw status-bar code token.
+          state.errorKind = state.running?.kind ?? null
           if (state.running?.jobId === event.jobId) state.running = null
         })
         if (applies) setPhase('failed', 0, event.error.code)
@@ -711,6 +762,7 @@ export function createJobsStore(deps: {
         state.segments = []
         state.progress = null
         state.error = null
+        state.errorKind = null
         state.pendingConfirmDownload = null
         state.bootError = null
       })
@@ -799,6 +851,9 @@ export function createJobsStore(deps: {
             state.notices.push({ code: 'OFFLINE_MODEL_MISSING', params: { model: options.modelId } })
             if (state.running !== null && state.running.jobId !== jobId) return
             state.error = { code: 'NETWORK', retryable: true, detail: 'offline_model_missing' }
+            // unit-08 (FR-08.3): the offline fast-fail of an ALIGN run rides
+            // the align chip too (kind-owned error slot).
+            state.errorKind = state.running?.kind ?? null
             if (state.running?.jobId === jobId) state.running = null
           })
           // unit-114 (FR-114.1): the coded fast-fail is a failed terminal
