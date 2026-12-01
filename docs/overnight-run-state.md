@@ -4,7 +4,7 @@
 
 This is the canonical handoff file wired into `.agent/AGENTS.md` § Session start / resume
 protocol. A new session needs only the words "resume where we left off" — the protocol
-section sends it here. Last updated: 2026-11-29 ~23:20 local. The acting orchestrator
+section sends it here. Last updated: 2026-12-01 ~15:45 local (see CURRENT block below). The acting orchestrator
 MUST rewrite this file (and append the ledger) before parking/ending a session, and flip
 Status to COMPLETED/DORMANT when the run truly ends.
 
@@ -17,6 +17,28 @@ on a develop-based branch), read the identical-content backup
 `.night/RUNSTATE-2026-11-29.md` (gitignored scratch — survives branch switches). A
 one-line user prompt like "resume our planned work" must be enough: this file + the
 AGENTS.md § Session start / resume protocol carry everything.
+
+## CURRENT (2026-12-01 ~15:45) — supersedes the park snapshot below
+
+**Last updated: 2026-12-01 ~15:45 local.** develop tip **452720f**.
+
+**M5 (silent features) COMPLETE.** Merged + closed + evidenced this session:
+
+- unit-08 align-to-audio **PR #86 → #68** (develop 6b89b7c).
+- unit-09 diarization-activation **PR #87 → #69** (develop 7e80248; real worker 2 speakers / 242 frames / 98.53 % accuracy).
+- **unit-10 frozen-e2e flake determinism PR #91** (develop fa3698d) — [RULING]-authorized hardening of the two flaky frozen L5 legs: diarization CC-09.2 block-dominant pin → permutation-safe `wordSpeakerAccuracy ≥0.85` (frozen scorer, non-vacuity re-proven by mutation 83.82 %<85 %), and `zoomKey` p95 → warmup + median-of-3-rounds (budget 16 ms byte-identical). Full chromium e2e now **zero-flaky**. This unblocked #88 (which the pre-existing diarization flake had merge-blocked).
+- unit-207 burn-in Export MP4 honest surfacing **PR #88 → #61** (develop 452720f; synchronous run-row + `role=progressbar` + `.catch` coded failures MEDIA_UNAVAILABLE/NO_MEDIA_SOURCE/MEDIA_FETCH_FAILED/WORKER_UNAVAILABLE + `EXPORT_STALLED` watchdog + L5 real-`showSaveFilePicker` repro; reviewer APPROVE, all mutations kill-check).
+- Also merged this session: #85 (run-state), #83 (unit-114 status-truth → #60), #89 (this file).
+
+**The two frozen-e2e flake classes (zoomKey perf `e2e/timeline/perf-10k-latency.spec.ts`; diarization `e2e/diarization/app-diarization.spec.ts`) are now FIXED by #91 — no longer merge-blockers.** CI no longer trips on them.
+
+**Remaining plan → NEXT:**
+
+1. **M6 small units** (per plan `docs/ops/overnight-plan-2026-11-27.md`): **#62 / #64 / #66 / #63 / #67** — author spec → test-author RED → builder → reviewer → CI → merge → evidence + ledger, one per unit. Read each issue + the plan's [RULING]s first.
+2. **FINAL roll-up**: per-story coverage audit (`reports/us-coverage.md`), `verify:intent` across intents, `docs/overnight-reports/`, then flip this run Status → COMPLETED.
+3. (Deferred, [DEPLOY]/owner-gated) unit-203 + CC-I3.9 + CC-01.14/15/16 Cloudflare — NOT for the overnight MVP-remediation run.
+
+Standing reminders: `corepack pnpm …` always; Playwright `--project=chromium` per-dir; qualification re-sign LAST after any `src/**` (incl. `src/**/*.test.ts`) change; verify:unit credits CC-IDs only when the leading test title carries the full `CC-x.y`; reviewer subagents can't post GitHub (orchestrator posts from `.night/`); SECURITY-03 codes/counts only, never the canaries.
 
 ## Where we are (snapshot at park)
 
