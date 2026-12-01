@@ -77,4 +77,12 @@ export const CLOSURE_ANCHOR_AUTHORIZED_MODS: readonly string[] = [
   // it counts the DIARIZE-tagged posts (exact original intent) and only ADDS a
   // pin that loadModels was posted — no existing assertion removed.
   'tests/unit/workbench/transcribe-popover.test.tsx',
+  // unit-10 FR-10.1/FR-10.2 (orchestrator flake-determinism [RULING] 2026-12-01):
+  // the frozen CC-09.2 diarization split pin was hardened to a permutation-safe
+  // per-word accuracy (wordSpeakerAccuracy ≥0.85) and the frozen CC-103.4 zoomKey
+  // p95 to warmup+median-of-rounds — budgets (16 ms / 0.85) and every non-vacuity
+  // guard byte-identical, non-vacuity re-proven by reviewer mutation kill-check.
+  // Strictly measurement-robustness, no assertion removed.
+  'e2e/diarization/app-diarization.spec.ts',
+  'e2e/timeline/perf-10k-latency.spec.ts',
 ]

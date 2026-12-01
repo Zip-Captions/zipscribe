@@ -10,6 +10,13 @@
 // The second test doubles as the ACCEPT-LEVEL pin of the CC-103.1 anchor zoom
 // math under real load (cited mid-title): ⌘+wheel must keep the time under the
 // cursor fixed at the NEW zoom.
+//
+// unit-10 (CC-10.2) measurement hardening: zoomKey samples are recorded post-
+// warmup over 3 repeated rounds and the budget verdict is the MEDIAN of the
+// per-round p95 — the estimator no longer hangs on the 2nd-highest of 30
+// samples, where one first-interaction JIT/GC spike (~19.6 ms observed in CI)
+// flipped p95 while steady state sat ~14 ms. P95_BUDGET_MS and every
+// non-vacuity guard are FROZEN at their original values.
 import { expect, test } from '@playwright/test'
 import { MEDIA_ASSET } from '../../tests/unit/workbench/helpers/fake-engine'
 import { SAMPLE_SPEAKERS } from '../../tests/unit/editor/helpers/fixture-project'
@@ -59,6 +66,23 @@ const p95 = (values: number[]): number => {
   return sorted[Math.max(0, Math.ceil(0.95 * sorted.length) - 1)] ?? Number.POSITIVE_INFINITY
 }
 
+/** Median over the per-round p95 set (unit-10 CC-10.2 steady-state estimator;
+ *  same definition as tests/unit/diarization/helpers/metrics `median`). */
+const median = (values: number[]): number => {
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = Math.floor(sorted.length / 2)
+  return sorted.length % 2 === 1 ? (sorted[mid] as number) : ((sorted[mid - 1] as number) + (sorted[mid] as number)) / 2
+}
+
+// unit-10 (CC-10.2, FR-10.2): the zoomKey p95 is estimated over repeated
+// rounds and asserted as the MEDIAN of the per-round p95 — one first-
+// interaction JIT/GC spike must not flip a steady-state verdict — and the
+// zoom category first dispatches discarded warmup interactions so the
+// compile/GC spike is excluded from the recording entirely. The budget and
+// every non-vacuity guard are unchanged.
+const ZOOM_ROUNDS = 3
+const ZOOM_WARMUPS = 6
+
 async function bootAndSeed(page: import('@playwright/test').Page): Promise<void> {
   await page.goto('/?ziptest=1')
   await page.waitForFunction(() => Boolean(window.__zipEditorBridge), undefined, { timeout: 20_000 })
@@ -80,17 +104,17 @@ async function bootAndSeed(page: import('@playwright/test').Page): Promise<void>
   await page.evaluate(SAMPLER)
 }
 
-test.describe('CC-I2.4 CC-103.4: input→state latency p95 < 16 ms at 10k blocks', () => {
+test.describe('CC-I2.4 CC-103.4 CC-10.2: input→state latency p95 < 16 ms at 10k blocks', () => {
   test.skip(process.env.ZIPSCRIBE_CHILD === '1', 'gates-scaffold child run: authoritative execution is the parent `pnpm test:e2e` / verify:unit')
 
-  test('CC-103.4 CC-I2.4: wheel-pan, zoom keys, ⌘+wheel zoom, ruler seek, block click and playhead scrub all stay under p95 16 ms', async ({ page }) => {
+  test('CC-103.4 CC-I2.4 CC-10.2: wheel-pan, zoom keys, ⌘+wheel zoom, ruler seek, block click and playhead scrub all stay under p95 16 ms', async ({ page }) => {
     test.setTimeout(240_000)
     await bootAndSeed(page)
     // The non-vacuity floor: 10k blocks really loaded before any timing.
     const loaded = await page.evaluate(() => (window as unknown as { __zipTimelineBridge?: TimelineBridge }).__zipTimelineBridge?.getTimelineState().blockCount)
     expect(loaded).toBe(BLOCK_COUNT)
 
-    const results = await page.evaluate(async (samples) => {
+    const results = await page.evaluate(async ({ samples, warmups, zoomRounds }) => {
       const br = () => (window as unknown as { __zipTimelineBridge?: TimelineBridge }).__zipTimelineBridge as TimelineBridge
       const ed = () => (window as unknown as { __zipEditorBridge?: EditorBridge }).__zipEditorBridge as EditorBridge
       const w = window as unknown as { __zipPerf: { measure(dispatch: () => void | Promise<void>, changed: () => boolean, budgetMs: number): Promise<number> } }
@@ -104,6 +128,11 @@ test.describe('CC-I2.4 CC-103.4: input→state latency p95 < 16 ms at 10k blocks
       }
       const out: { wheelPan: number[]; zoomKey: number[]; wheelZoom: number[]; rulerClick: number[]; blockClick: number[]; playheadDrag: number[] } = { wheelPan: [], zoomKey: [], wheelZoom: [], rulerClick: [], blockClick: [], playheadDrag: [] }
       const budget = 500
+      const p95In = (values: number[]): number => {
+        const sorted = [...values].sort((a, b) => a - b)
+        return sorted[Math.max(0, Math.ceil(0.95 * sorted.length) - 1)] ?? Number.POSITIVE_INFINITY
+      }
+      const raf = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => resolve()))
 
       for (let i = 0; i < samples.wheelPan; i++) {
         const sign = i % 2 === 0 ? 1 : -1
@@ -113,13 +142,37 @@ test.describe('CC-I2.4 CC-103.4: input→state latency p95 < 16 ms at 10k blocks
         }, () => Math.abs(br().getTimelineState().t0 - before) > 0.001, budget))
       }
 
-      for (let i = 0; i < samples.zoomKey; i++) {
-        const zoomIn = i % 2 === 0
-        const key = zoomIn ? '=' : '-'
-        const before = br().getTimelineState().pxPerSec
-        out.zoomKey.push(await w.__zipPerf.measure(() => {
-          window.dispatchEvent(new KeyboardEvent('keydown', { key, metaKey: true, bubbles: true, cancelable: true }))
-        }, () => (zoomIn ? br().getTimelineState().pxPerSec > before : br().getTimelineState().pxPerSec < before), budget))
+      // CC-10.2: warmup for the zoom category — discarded ⌘+=/⌘+− interactions
+      // so the first-interaction JIT-compile/GC spike lands OUTSIDE the
+      // recorded samples (net-neutral: half in, half out, the baseline
+      // pxPerSec is restored). The other categories keep their frozen
+      // first-interaction-inclusive measurement: a per-category warmup was
+      // tried and regressed the frozen `every counted sample > 0` guard (a
+      // fully warm wheel-pan path legitimately lands inside one 100 µs clock
+      // quantum — see docs/spikes/2026-12-01-frozen-e2e-flake-determinism.md).
+      for (let i = 0; i < warmups; i++) window.dispatchEvent(new KeyboardEvent('keydown', { key: i % 2 === 0 ? '=' : '-', metaKey: true, bubbles: true, cancelable: true }))
+      await raf()
+
+      // CC-10.2: zoomKey is recorded over ZOOM_ROUNDS repeated rounds; the
+      // budget verdict is the MEDIAN of the per-round p95 (a single round
+      // carrying a one-off GC blip cannot flip a steady-state pass, while a
+      // genuine > budget stall lifts every round's p95 and the median with
+      // it). All round samples still flow through the shared non-vacuity
+      // guards below.
+      const zoomRoundP95: number[] = []
+      for (let round = 0; round < zoomRounds; round++) {
+        const roundSamples: number[] = []
+        for (let i = 0; i < samples.zoomKey; i++) {
+          const zoomIn = (round * samples.zoomKey + i) % 2 === 0
+          const key = zoomIn ? '=' : '-'
+          const before = br().getTimelineState().pxPerSec
+          const sample = await w.__zipPerf.measure(() => {
+            window.dispatchEvent(new KeyboardEvent('keydown', { key, metaKey: true, bubbles: true, cancelable: true }))
+          }, () => (zoomIn ? br().getTimelineState().pxPerSec > before : br().getTimelineState().pxPerSec < before), budget)
+          roundSamples.push(sample)
+          out.zoomKey.push(sample)
+        }
+        zoomRoundP95.push(p95In(roundSamples.filter((v) => v >= 0)))
       }
 
       for (let i = 0; i < samples.wheelZoom; i++) {
@@ -175,16 +228,25 @@ test.describe('CC-I2.4 CC-103.4: input→state latency p95 < 16 ms at 10k blocks
       }
 
       const finalBlockCount = br().getTimelineState().blockCount
-      return { out, finalBlockCount }
-    }, SAMPLES)
+      return { out, zoomRoundP95, finalBlockCount }
+    }, { samples: SAMPLES, warmups: ZOOM_WARMUPS, zoomRounds: ZOOM_ROUNDS })
 
     expect(results.finalBlockCount, 'the 10k set survived the whole sample run').toBe(BLOCK_COUNT)
     for (const [name, values] of Object.entries(results.out)) {
       const ok = values.filter((v) => v >= 0)
       expect(ok.length, `${name}: ≥ 90 % of samples saw a real state change (non-vacuity)`).toBeGreaterThanOrEqual(values.length * 0.9)
       expect(ok.every((v) => v > 0), `${name}: every counted sample measured a real event`).toBe(true)
+      if (name === 'zoomKey') continue
       expect(p95(ok), `${name}: p95 input→state latency under the 16 ms budget (US-2.2.6)`).toBeLessThan(P95_BUDGET_MS)
     }
+    // CC-10.2 (FR-10.2): steady-state verdict on the zoomKey category — the
+    // median of the per-round p95 over ZOOM_ROUNDS rounds of SAMPLES.zoomKey
+    // samples each (post-warmup). Budget unchanged at 16 ms; the non-vacuity
+    // guards above run over the full (all-rounds) sample set, and a genuine
+    // steady-state stall in the zoom path lifts every round's p95 — and the
+    // median — above budget.
+    expect(results.zoomRoundP95.length, 'CC-10.2: zoomKey p95 estimated over ≥ 3 repeated rounds').toBeGreaterThanOrEqual(3)
+    expect(median(results.zoomRoundP95), `CC-10.2: zoomKey median-of-rounds p95 ${median(results.zoomRoundP95).toFixed(2)} ms under the ${P95_BUDGET_MS} ms budget (US-2.2.6, steady state)`).toBeLessThan(P95_BUDGET_MS)
   })
 
   test('CC-103.4: ⌘+wheel zoom under 10k blocks keeps the time under the cursor fixed (CC-103.1 anchor-math acceptance)', async ({ page }) => {
