@@ -247,6 +247,11 @@ export function Transcript(props: TranscriptProps): ReactElement {
   const running = useStoreValue(jobsStore, (state) => state.running)
   const progress = useStoreValue(jobsStore, (state) => state.progress)
   const segments = useStoreValue(jobsStore, (state) => state.segments)
+  // unit-09 (FR-09.4, #69): the diarize SUB-job's observable state — the
+  // in-panel failure chip (human copy + coded secondary) reads the `failed`
+  // phase; an absent/quiet/non-failed phase renders nothing (a successful or
+  // non-diarize run is never painted as a failure).
+  const diar = useStoreValue(jobsStore, (state) => state.diar)
 
   const [editingBlockId, setEditingBlockId] = useState<string | null>(null)
   const [editingTranslationBlockId, setEditingTranslationBlockId] = useState<string | null>(null)
@@ -863,6 +868,21 @@ export function Transcript(props: TranscriptProps): ReactElement {
         {project !== null && project.speakerSource === 'auto-beta' && (
           <span data-testid="transcript-beta-badge" className="ts-beta-badge" title="Speaker labels are automatic (beta) — review and rename them before publishing.">
             Beta
+          </span>
+        )}
+        {diar !== undefined && diar.phase === 'failed' && diar.code !== null && (
+          // unit-09 (FR-09.4, #69): a diarization that could not run names
+          // itself here (human copy PRIMARY) with the coded reason on a
+          // visible SECONDARY detail leaf (codes only, never `detail` —
+          // SECURITY-03). Mirrors the unit-08 `transcript-align-error`
+          // doctrine: the status bar keeps its phase copy; this chip owns the
+          // diar copy + code so a diarize run is never a silent all-Speaker-1
+          // "success" (work-or-be-unavailable).
+          <span data-testid="transcript-diar-error" role="status" className="ts-align-error" data-code={diar.code}>
+            {'Speaker detection didn’t finish — transcript shows a single speaker'}
+            <span data-testid="transcript-diar-error-detail" className="ts-align-error-detail">
+              {diar.code}
+            </span>
           </span>
         )}
         {issues.length > 0 && (

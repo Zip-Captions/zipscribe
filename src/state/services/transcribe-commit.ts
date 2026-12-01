@@ -29,8 +29,9 @@
 import { newUuid } from '../ids'
 import type { JobsStore } from '../jobs'
 import type { EditorApp } from '../history'
-import type { RawSegment } from '../../engine/protocol'
+import type { DiarFrames, DiarizeEvent, RawSegment } from '../../engine/protocol'
 import type { CaptionBlock, Speaker } from '../../engine/model'
+import { assignSpeakers, speakersFromClusters } from '../../engine/diarize/assign'
 
 export interface TranscribeCommitService {
   dispose(): void
@@ -88,6 +89,72 @@ export function createTranscribeCommitService(deps: TranscribeCommitDeps): Trans
   /** The frozen store correlation rule re-applied at tap time. */
   const isLive = (jobId: string): boolean => jobs.getState().running?.jobId === jobId
 
+  // ── unit-09 (FR-09.2/FR-09.4, #69) the `diar:frames` assignment consumer ─
+  // The frames refine the SPK_1 blocks the frozen ASR path committed — ONE
+  // applyWithoutHistory step (job output, never an undo step — the unit-304
+  // M6/#66 doctrine): `assignSpeakers` gives per-word truth + block majority
+  // (word-run splits included), `speakersFromClusters` registers the cluster
+  // roster, `speakerSource: 'auto-beta'` opens the Beta badge (CC-09.6).
+  // Degenerate lanes (no speech / one cluster — worker-silent per protocol)
+  // surface through `jobs.setDiarFailure` instead of a silent all-Speaker-1.
+  // Correlation mirrors the ASR taps: live active, OR the last started
+  // transcribe (frames legitimately trail `job:done` on the real lane — the
+  // diar sub-job holds the run's terminal). Cancel clears `live`.
+  let lastTranscribeJobId: string | null = null
+  let lastTranscribeLive = false
+  let pendingFrames: DiarFrames | null = null
+  // A terminal (`job:done`/`job:error`) that consumed `active`. On a LIVE diar
+  // lane the ASR `job:done` holds `running` set (FR-09.2/FR-09.5) — the store
+  // subscription would otherwise reopen a fresh `active` for that consumed job
+  // (wiping `pendingFrames`/`committed` and re-committing a finished stream)
+  // every time the diar fold fires a `setState`. Guarded against below.
+  let consumedJobId: string | null = null
+
+  function applyFrames(frames: DiarFrames): void {
+    const project = editorApp.project.getState().project
+    if (project === null) return
+    if (project.blocks.length === 0) {
+      // The stream hasn't committed rows yet — apply after the next batch.
+      pendingFrames = frames
+      return
+    }
+    if (frames.frames.length === 0) {
+      pendingFrames = null
+      jobs.setDiarFailure?.('DIAR_NO_SPEECH')
+      return
+    }
+    if (frames.speakers < 2) {
+      pendingFrames = null
+      jobs.setDiarFailure?.('DIAR_SINGLE_CLUSTER')
+      return
+    }
+    const assigned = assignSpeakers(project.blocks, frames)
+    const distinct = new Set(assigned.filter((block) => block.words.length > 0).map((block) => block.speakerId))
+    if (distinct.size < 2) {
+      // The frames never split anything (everything below the activity
+      // threshold): an honest failure, never a cosmetic auto-beta.
+      pendingFrames = null
+      jobs.setDiarFailure?.('DIAR_SINGLE_CLUSTER')
+      return
+    }
+    editorApp.applyWithoutHistory((draft) => {
+      if (draft.project === null) return
+      draft.project.blocks = assigned
+      draft.project.speakers = speakersFromClusters(frames.speakers)
+      draft.project.speakerSource = 'auto-beta'
+    })
+    pendingFrames = null
+    jobs.setDiarAssigned?.()
+  }
+
+  const unsubscribeDiar = jobs.onDiarizeEvent?.((event: DiarizeEvent): void => {
+    if (event.t !== 'diar:frames') return
+    const matchesActive = active !== null && active.kind === 'transcribe' && active.jobId === event.jobId
+    const matchesLast = active === null && lastTranscribeLive && event.jobId === lastTranscribeJobId
+    if (!matchesActive && !matchesLast) return
+    applyFrames(event.frames)
+  })
+
   function commitSegments(segments: readonly RawSegment[]): number {
     if (active === null) return 0
     let committedCount = 0
@@ -124,6 +191,12 @@ export function createTranscribeCommitService(deps: TranscribeCommitDeps): Trans
     // starves under a continuous commit stream; the save itself rides the
     // existing FR-106.2 machine, invoked externally by the host).
     if (committedCount > 0) deps.onCommit?.(committedCount)
+    // unit-09: frames that arrived before any rows existed apply now.
+    if (committedCount > 0 && pendingFrames !== null) {
+      const frames = pendingFrames
+      pendingFrames = null
+      applyFrames(frames)
+    }
   }
 
   const unsubscribeTap = jobs.onEngineEvent((event) => {
@@ -144,11 +217,15 @@ export function createTranscribeCommitService(deps: TranscribeCommitDeps): Trans
         if (active === null || event.jobId !== active.jobId) return
         if (active.kind === 'transcribe' && isLive(event.jobId)) commitEligible(true)
         active = null
+        // unit-09: on a diar hold `running` stays set after this tap — the
+        // store subscription must not reopen a fresh active for a consumed job.
+        consumedJobId = event.jobId
         return
       }
       case 'job:error': {
         // US-108.2: hold what committed, never flush, drop the job.
         if (active !== null && event.jobId === active.jobId) active = null
+        consumedJobId = event.jobId
         return
       }
       default:
@@ -161,22 +238,41 @@ export function createTranscribeCommitService(deps: TranscribeCommitDeps): Trans
     if (running === null) {
       // Cancel (or displacement away): no terminal tap consumed `active` —
       // the job dies here, WITHOUT a flush. A done/error tap already cleared
-      // it synchronously before this fires, making this a no-op.
+      // it synchronously before this fires, making this a no-op. unit-09: a
+      // cancel (active still set) also ends any frames eligibility — a late
+      // diar reply for a cancelled run assigns nothing.
+      if (active !== null) lastTranscribeLive = false
       active = null
+      // The held run released (finalizeHeldRun / cancel): the consumed-job
+      // guard was only for the hold window, so drop it for the next start.
+      consumedJobId = null
       return
     }
     if (active !== null && active.jobId === running.jobId) return
+    // A terminal already consumed this job while the diar lane holds `running`
+    // set — never reopen a fresh `active` for it (the ASR stream is finished;
+    // re-opening would wipe `pendingFrames`/`committed` and re-commit).
+    if (consumedJobId !== null && running.jobId === consumedJobId) return
     // Start (or displacement onto a fresh job): the ONLY place a new active
     // opens — never after a terminal, since done/error clear before a start
     // could observe their nulls (the start itself flips running non-null).
     active = { jobId: running.jobId, kind: running.kind, frontier: 0, received: [], committed: new Set<string>(), replaced: false }
+    consumedJobId = null
+    // unit-09: frames correlate on the last STARTED transcribe (the diar
+    // sub-job holds the terminal, so `active` may be gone when frames land);
+    // an align/other job replaces the correlation.
+    lastTranscribeJobId = running.kind === 'transcribe' ? running.jobId : null
+    lastTranscribeLive = running.kind === 'transcribe'
+    pendingFrames = null
   })
 
   return {
     dispose(): void {
       unsubscribeTap()
+      unsubscribeDiar?.()
       unsubscribeStore()
       active = null
+      pendingFrames = null
     },
   }
 }

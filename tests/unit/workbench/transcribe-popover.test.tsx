@@ -16,7 +16,7 @@ import { act } from 'react'
 import { mountWorkbench } from './helpers/mount'
 import { CANNED_IMPORT_RESULT } from './helpers/fake-engine'
 import { CANARY_MARKER, createRedactionSpy } from '../../../src/test-support/redaction'
-import type { AsrRequest, ModelId } from '@engine/protocol@101'
+import type { AsrRequest, DiarizeRequest, ModelId } from '@engine/protocol@101'
 
 afterEach(cleanup)
 
@@ -25,6 +25,10 @@ const UNCACHED_MODEL: ModelId = 'whisper-small_timestamped@65caa70f'
 
 function asrRequestsOf(engine: { asrRequests: AsrRequest[] }, t: AsrRequest['t']): AsrRequest[] {
   return engine.asrRequests.filter((request) => request.t === t)
+}
+
+function diarizeRequestsOf(engine: { diarizeRequests: DiarizeRequest[] }, t: DiarizeRequest['t']): DiarizeRequest[] {
+  return engine.diarizeRequests.filter((request) => request.t === t)
 }
 
 async function openPopover(): Promise<void> {
@@ -109,13 +113,19 @@ describe('CC-101.3: transcribe popover choices dispatch the right job payload', 
       const expectedLanguage = select.value === '' || select.value === 'auto' ? null : select.value
       expect(transcribed.language, 'dispatched language mirrors the popover selection').toBe(expectedLanguage)
       expect(transcribed.sampleRate).toBe(16000)
-      const diarized = engine.diarizeRequests[0]
+      const diarized = diarizeRequestsOf(engine, 'diarize')[0]
       expect(diarized?.t, 'diarize ON → exactly one DiarizeRequest').toBe('diarize')
       if (diarized?.t === 'diarize') {
         expect(diarized.jobId, 'same job, one pcm tee').toBe(transcribed.jobId)
         expect(diarized.sampleRate).toBe(16000)
       }
-      expect(engine.diarizeRequests.length).toBe(1)
+      // unit-09 (FR-09.1, #69): the diar lane now also receives the protocol's
+      // `{ t: 'loadModels' }` post (the MODEL_UNLOADED root-cause fix) — "one
+      // diarize request" counts the DIARIZE-tagged requests, not the lane's
+      // total posts; the loadModels is pinned present (same ruling as the
+      // jobs.test.ts amendment, not a weakening).
+      expect(diarizeRequestsOf(engine, 'diarize').length, 'exactly one DIARIZE-tagged request (the loadModels post is separate)').toBe(1)
+      expect(diarizeRequestsOf(engine, 'loadModels').length, 'FR-09.1: the app posts { t:loadModels } to the diar lane too').toBe(1)
     }
     const loaded = asrRequestsOf(engine, 'loadModel')[0]
     if (loaded?.t === 'loadModel') expect(loaded.device, 'T2 capability → wasm device').toBe('wasm')

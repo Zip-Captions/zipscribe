@@ -8,7 +8,7 @@
 
 import { createWorker, type WorkerKind } from './worker-registry'
 import { newJobId } from '../ids'
-import type { AsrEvent, AsrRequest, DiarizeRequest, MediaEvent, MediaRequest } from '../../engine/protocol'
+import type { AsrEvent, AsrRequest, DiarizeEvent, DiarizeRequest, MediaEvent, MediaRequest } from '../../engine/protocol'
 import type { MediaFingerprint } from '../../engine/model'
 import type { EnginePort } from '../jobs'
 
@@ -17,6 +17,22 @@ export interface WorkerEnginePort extends EnginePort {
   injectMediaEvent(event: MediaEvent): void
   /** Test-only dispatch to the asr listeners (ziptest bridge). */
   injectAsrEvent(event: AsrEvent): void
+  /**
+   * unit-09 (FR-09.1, #69): diarize-lane subscription — the third channel of
+   * the per-channel fan-out (media/asr/diarize). `diar:frames` and the lane's
+   * `job:error`/`model:*` replies reach the state layer ONLY through here;
+   * before unit-09 the diarize worker had no listener wiring at all and every
+   * reply was dropped (the #69 silent no-op half 2). Optional on the port
+   * contract (declared on EnginePort) so non-worker doubles stay valid.
+   */
+  onDiarizeEvent?(listener: (event: DiarizeEvent) => void): () => void
+  /**
+   * unit-09 (FR-09.4 doctrine support): true once the diarize lane resolves to
+   * the null (ziptest scripted) worker — the jobs slice then never awaits a
+   * diar terminal event for the run (the frozen FR-108 [108-ADJ] injection
+   * flows stay byte-identical).
+   */
+  isDiarLaneQuiet?(): boolean
   /**
    * FR-106.8 (unit-106 slice D): request/response correlation over the
    * `probe` request — resolves with the `media:probed` asset's fingerprint
@@ -71,6 +87,10 @@ export function createWorkerEnginePort(options: WorkerEnginePortOptions = {}): W
   const workers = new Map<WorkerKind, Worker>()
   const mediaListeners: ((event: MediaEvent) => void)[] = []
   const asrListeners: ((event: AsrEvent) => void)[] = []
+  const diarizeListeners: ((event: DiarizeEvent) => void)[] = []
+  // unit-09 (FR-09.4): lanes that resolved to the null (ziptest scripted)
+  // worker at first use — the jobs slice asks before awaiting a diar terminal.
+  const quietLanes = new Set<WorkerKind>()
   let probeInstance: Worker | null = null
 
   // unit-114 (FR-114.3, #60 "worker boot failure → silent hang"): a worker
@@ -89,8 +109,8 @@ export function createWorkerEnginePort(options: WorkerEnginePortOptions = {}): W
   }
 
   // Workers are created on first use (boot stays light, FR-1.0.2 doctrine);
-  // the diarize/export workers get no listener wiring — the unit-101 slices
-  // consume media/asr events only (unit-102 owns the further slices).
+  // media/asr/diarize each get their own message fan-out (unit-09 wired the
+  // third channel — the export worker keeps its own port, unit-102/106).
   function workerFor(kind: WorkerKind): Worker {
     const existing = workers.get(kind)
     if (existing !== undefined) return existing
@@ -98,6 +118,7 @@ export function createWorkerEnginePort(options: WorkerEnginePortOptions = {}): W
     if (shouldNull && (kind === 'asr' || kind === 'diarize')) {
       const quiet = nullWorker()
       workers.set(kind, quiet)
+      quietLanes.add(kind)
       return quiet
     }
     const worker = createWorker(kind)
@@ -110,6 +131,15 @@ export function createWorkerEnginePort(options: WorkerEnginePortOptions = {}): W
       worker.addEventListener('message', (event) => {
         everMessaged.set(kind, true)
         dispatch(asrListeners, event.data as AsrEvent)
+      })
+    } else if (kind === 'diarize') {
+      // unit-09 (FR-09.1, #69): the diarize lane's message wiring — before
+      // this unit-09 fix the worker got NO listener and both `diar:frames`
+      // and the lane's coded `job:error`/`model:*` died on the floor (the
+      // silent all-Speaker 1 no-op). Per-channel fan-out like media/asr.
+      worker.addEventListener('message', (event) => {
+        everMessaged.set(kind, true)
+        dispatch(diarizeListeners, event.data as DiarizeEvent)
       })
     }
     // unit-114 (FR-114.3): BOOT failure only — a `type: 'error'` event on a
@@ -201,6 +231,12 @@ export function createWorkerEnginePort(options: WorkerEnginePortOptions = {}): W
     onBootFailure(listener: (source: WorkerKind) => void): () => void {
       return subscribe(bootListeners, listener)
     },
+    onDiarizeEvent(listener: (event: DiarizeEvent) => void): () => void {
+      return subscribe(diarizeListeners, listener)
+    },
+    isDiarLaneQuiet(): boolean {
+      return quietLanes.has('diarize')
+    },
     injectMediaEvent(event: MediaEvent): void {
       dispatch(mediaListeners, event)
     },
@@ -215,6 +251,8 @@ export function createWorkerEnginePort(options: WorkerEnginePortOptions = {}): W
       probeInstance = null
       mediaListeners.length = 0
       asrListeners.length = 0
+      diarizeListeners.length = 0
+      quietLanes.clear()
     },
   }
 }

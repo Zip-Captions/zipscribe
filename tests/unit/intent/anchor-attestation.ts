@@ -70,4 +70,11 @@ export const CLOSURE_ANCHOR_AUTHORIZED_MODS: readonly string[] = [
   // Digest and offender legs untouched; liveness attested by the branch's
   // own non-empty diff or the shared Tier-B predicate (never vacuous).
   'tests/unit/transcript/qc-engine-frozen-anchor.test.ts',
+  // unit-09 FR-09.1 (#69): the diar lane now also carries the protocol's
+  // `{ t: 'loadModels' }` post (jobs.ts, #69 root-cause fix — the same ruling
+  // as the pre-authorized src/state/jobs.test.ts ofTag amendment, 412b65e
+  // precedent). The committed popover pin was amended strictly-strengthening:
+  // it counts the DIARIZE-tagged posts (exact original intent) and only ADDS a
+  // pin that loadModels was posted — no existing assertion removed.
+  'tests/unit/workbench/transcribe-popover.test.tsx',
 ]
