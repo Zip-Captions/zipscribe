@@ -335,28 +335,62 @@ test('CC-207.4: healthy job:progress ticks keep the stall watchdog disarmed (no 
 test('CC-207.4: a completed export (export:result → save settled) never surfaces a spurious EXPORT_STALLED afterwards', async () => {
   const { port } = await mountExportShell({ source: async () => SOURCE_BLOB })
   await openExportDialog(CAPS_T1)
+  // THE HARDENING (PR #88 review): the fake clock is installed BEFORE the
+  // click so the stall watchdog ARMS under test control. Advancing past the
+  // bounded window then genuinely exercises the success clear — with the
+  // export:result clearExportWatchdog removed, the still-armed timer fires
+  // on the mounted row and this leg reddens (spurious EXPORT_STALLED).
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
   clickBurnIn()
-  await screen.findByTestId('export-progress', undefined, { timeout: 3_000 })
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0)
+  })
+  expect(screen.queryByTestId('export-progress'), 'precondition: the run row is mounted (watchdog armed on the fake clock)').not.toBeNull()
   act(() => {
     port.emit({ t: 'export:result', jobId: UNIT207_JOB_ID, blob: SOURCE_BLOB })
   })
-  await settle() // saveBlob (download fallback, stubbed URL) lands the outcome toast
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  // Drain the save path: dynamic import of save-file + the saveBlob promise
+  // settle on the REAL event loop (setImmediate is NOT in the toFake list),
+  // interleaved with fake-clock advances — the fake-timer equivalent of the
+  // real-timer settle() the leg used before (bounded, terminates on the
+  // toast; a stuck save stays red, never hangs).
+  await act(async () => {
+    for (let i = 0; i < 100 && screen.queryByTestId('export-toast') === null; i += 1) {
+      await new Promise((resolve) => {
+        setImmediate(resolve)
+      })
+      await vi.advanceTimersByTimeAsync(0)
+    }
+  })
+  const terminal = screen.queryByTestId('export-toast')
+  expect(terminal, 'the save outcome is reported').not.toBeNull()
+  expect((terminal as HTMLElement).textContent ?? '', 'download-fallback outcome (saveBlob via=download)').toContain('Download')
+  // Cross the stall window (~60 s default) well past its edge: the success
+  // clear must have cancelled the armed watchdog at export:result.
   await act(async () => {
     await vi.advanceTimersByTimeAsync(150_000)
   })
   const toast = screen.queryByTestId('export-toast')
   expect(toast, 'the save outcome is reported').not.toBeNull()
-  expect((toast as HTMLElement).textContent ?? '', 'download-fallback outcome (saveBlob via=download)').toContain('Download')
+  expect((toast as HTMLElement).textContent ?? '', 'the terminal toast survives the stall window intact').toContain('Download')
   expect((toast as HTMLElement).textContent ?? '', 'no spurious stall after success (FR-207.4)').not.toContain('EXPORT_STALLED')
 })
 
 test('CC-207.4: a cancelled run never surfaces a spurious EXPORT_STALLED after the cancel settles', async () => {
   await mountExportShell({ source: async () => SOURCE_BLOB })
   await openExportDialog(CAPS_T1)
-  clickBurnIn()
-  await screen.findByTestId('export-progress', undefined, { timeout: 3_000 })
+  // THE HARDENING (PR #88 review): arm UNDER the fake clock (before the
+  // click) so the advance across the stall window actually exercises the
+  // cancel clear + the FR-207.4 mounted/not-cancelling predicate. With the
+  // cancel's clear AND the fire-time guard neutered, this leg reddens with
+  // a spurious EXPORT_STALLED (the guard alone keeps the coded predicate
+  // honest; the clear is the belt-and-braces hygiene the guard protects).
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  clickBurnIn()
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0)
+  })
+  expect(screen.queryByTestId('export-progress'), 'precondition: the run row is mounted (watchdog armed on the fake clock)').not.toBeNull()
   act(() => {
     fireEvent.click(screen.getByTestId('export-cancel'))
   })
