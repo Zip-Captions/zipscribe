@@ -86,6 +86,14 @@ export interface WorkbenchProps {
   transport?: WorkbenchTransport
   exportDeps?: ExportDeps
   /**
+   * unit-207 (FR-207.4) EXTENDS (optional): the bounded burn-in stall-watchdog
+   * window (ms) — no `job:progress`/terminal event while a run row is mounted
+   * surfaces the coded `EXPORT_STALLED`. Injectable so tests can drive it
+   * (vi fake timers); the default keeps ≥ 1 Hz pacer headroom (the worker
+   * pacer emits at most every 900 ms — tests/unit/export/burn-in-pacing).
+   */
+  exportStallWatchdogMs?: number
+  /**
    * Unit-106 slice B EXTENDS (optional — every frozen 101/102/103/104 mount
    * path is untouched): the persistence service behind the status-bar
    * save-state indicator, the ⌘S provider and the slice-C Media-tab project
@@ -478,6 +486,55 @@ function Toast({ codes }: { codes: readonly string[] }): ReactNode {
   )
 }
 
+// unit-207 (FR-207.3, #61): the export-toast failure copy — HUMAN primary
+// line, frozen CODE on the secondary detail line (the unit-111/112
+// toast-primary/toast-detail doctrine, mirrors TOAST_PRIMARY_COPY above).
+// SECURITY-03: codes/numbers only, never transcript/caption/audio-derived
+// text; unknown codes land on the generic sentence with the code preserved.
+const EXPORT_TOAST_COPY: Record<string, string> = {
+  MEDIA_UNAVAILABLE: 'The source video is not available anymore — re-open the project and try again.',
+  NO_MEDIA_SOURCE: 'The original media file is no longer attached — relink it and try again.',
+  MEDIA_FETCH_FAILED: 'The media file could not be downloaded — check your connection and try again.',
+  WORKER_UNAVAILABLE: 'The video exporter could not start — reload the page and try again.',
+  ENCODER_UNSUPPORTED: 'This browser cannot encode the video — try a different browser.',
+  EXPORT_STALLED: 'The export stopped responding and was abandoned — try again.',
+  SAVE_FAILED: 'The finished export could not be saved — try again.',
+  CANCELLED: 'The export was cancelled.',
+}
+
+const EXPORT_TOAST_GENERIC = 'The export failed — try again.'
+
+// FR-207.4 default: well above the pacer's 900 ms cadence (≥ 1 Hz headroom)
+// while a healthy run never goes quiet this long.
+const EXPORT_STALL_WATCHDOG_MS = 60_000
+
+// The coded token contract (^[A-Z0-9_]+ …$, unit-08 align-failure doctrine).
+// A thrown/failed export error contributes its CODE only — never its raw
+// message (which could carry content, SECURITY-03); anything unrecognisable
+// lands on the generic EXPORT_FAILED code.
+const EXPORT_CODE_FULL = /^[A-Z][A-Z0-9_]*$/u
+const EXPORT_CODE_RUN = /[A-Z][A-Z0-9_]{3,}/u
+
+function exportFailureCode(err: unknown): string {
+  const raw = typeof err === 'object' && err !== null && typeof (err as { code?: unknown }).code === 'string' ? (err as { code: string }).code : err instanceof Error ? err.message : typeof err === 'string' ? err : ''
+  const candidate = raw.trim()
+  if (EXPORT_CODE_FULL.test(candidate)) return candidate
+  return candidate.match(EXPORT_CODE_RUN)?.[0] ?? 'EXPORT_FAILED'
+}
+
+interface ExportRunState {
+  jobId: string
+  snapshotVersion: number
+  processedSec: number
+  totalSec: number
+  cancelling: boolean
+}
+
+interface ExportToastState {
+  primary: string
+  code: string | null
+}
+
 // CC-101 review R2 (#2 honesty): the cache segment reports the ACTUAL state
 // the jobs slice hydrated (registry rows × modelCache — async, arrives as
 // `modelOptions`) instead of a hardcoded claim. `cache pending` before
@@ -801,6 +858,7 @@ export function Workbench(props: WorkbenchProps): ReactNode {
     transport,
     persistence,
     exportDeps,
+    exportStallWatchdogMs = EXPORT_STALL_WATCHDOG_MS,
     onOpenProject,
     relinkMismatch = null,
     onRelinkKeep,
@@ -902,11 +960,55 @@ export function Workbench(props: WorkbenchProps): ReactNode {
   // failure. One shared promise; a CLICKED failure nulls it so the next
   // click retries honestly.
   const exportPreheatRef = useRef<Promise<typeof import('../export/ExportDialog')> | null>(null)
-  const [exportRun, setExportRun] = useState<{ jobId: string; snapshotVersion: number; processedSec: number; totalSec: number; cancelling: boolean } | null>(null)
+  const [exportRun, setExportRun] = useState<ExportRunState | null>(null)
   const exportCancellingRef = useRef(false)
-  const [exportToast, setExportToast] = useState<string | null>(null)
+  const [exportToast, setExportToast] = useState<ExportToastState | null>(null)
   const exportHandleRef = useRef<ExportHandle | null>(null)
   const [exportCaps, setExportCaps] = useState<Capabilities | null>(null)
+  // unit-207 (FR-207.1/.3/.4): the in-flight burn-in session (provisional →
+  // real jobId reconciliation + cancel-during-pending abandonment), the
+  // committed-run mirror the watchdog validates against on fire, and its
+  // bounded timer. Never a second source of truth — refs mirror state.
+  const exportSessionRef = useRef<{ id: string; cancelled: boolean } | null>(null)
+  const exportRunSeqRef = useRef(0)
+  const exportRunRef = useRef<ExportRunState | null>(null)
+  const exportWatchdogTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => {
+    exportRunRef.current = exportRun
+  }, [exportRun])
+  function clearExportWatchdog(): void {
+    if (exportWatchdogTimerRef.current !== null) {
+      clearTimeout(exportWatchdogTimerRef.current)
+      exportWatchdogTimerRef.current = null
+    }
+  }
+  // FR-207.4: armed while a run row is mounted, REFRESHED on every
+  // job:progress (a healthy ≥ 1 Hz run never expires — the timer is a
+  // sliding window, not a fixed deadline), cleared on any terminal event,
+  // cancel and unmount. The fire callback re-validates against the committed
+  // row (mounted + same job + not cancelling) so a stale timer can never
+  // surface a spurious error after success/cancel/cross-job events.
+  function armExportWatchdog(jobId: string): void {
+    clearExportWatchdog()
+    exportWatchdogTimerRef.current = setTimeout(() => {
+      exportWatchdogTimerRef.current = null
+      const run = exportRunRef.current
+      if (run === null || run.jobId !== jobId || run.cancelling) return
+      clearExportWatchdog()
+      exportSessionRef.current = null
+      setExportToast({ primary: EXPORT_TOAST_COPY.EXPORT_STALLED ?? EXPORT_TOAST_GENERIC, code: 'EXPORT_STALLED' })
+      setExportRun(null)
+      const handle = exportHandleRef.current
+      exportHandleRef.current = null
+      if (handle !== null && handle.jobId === jobId) void handle.cancel().catch(() => undefined)
+    }, exportStallWatchdogMs)
+  }
+  useEffect(
+    () => () => {
+      clearExportWatchdog()
+    },
+    [],
+  )
   // The FR-102.6 overlay canvas mounts INSIDE the reserved canvas layer (the
   // host node stays unit-101's).
   const canvasHostRef = useRef<HTMLDivElement | null>(null)
@@ -1048,7 +1150,7 @@ export function Workbench(props: WorkbenchProps): ReactNode {
     const result = exportSidecar(snapshot, opts)
     const outcome = await saveBlob(result.blob, result.filename, result.mime)
     if (outcome.via === 'cancelled') return
-    setExportToast(outcome.via === 'picker' ? `Saved to ${outcome.fileName}` : 'Download')
+    setExportToast({ primary: outcome.via === 'picker' ? `Saved to ${outcome.fileName}` : 'Download', code: null })
   }
 
   function dialogCapabilities(): Capabilities {
@@ -1057,42 +1159,117 @@ export function Workbench(props: WorkbenchProps): ReactNode {
     return { tier: 'T4', webgpuAdapter: false, wasmSimd: false, audioDecoder: false, audioEncoder: false, videoEncoder: false, deviceMemGB: null, online: true, reasons: [] }
   }
 
+  // unit-207 (FR-207.1–.4, #61): the burn-in click path is NEVER silent.
+  // (1) The run row mounts synchronously on the click (provisional jobId) —
+  //     the closed dialog hands off to it immediately, no "dialog closed →
+  //     Idle" window while the source resolves. (2) The whole async body
+  //     lands on progress, a save, or a coded error — every failure branch
+  //     (source null / source THROW / start()-throw) surfaces on the
+  //     export-toast and clears the row; the void-async has a .catch, so no
+  //     unhandled rejection ever escapes (the #61 signature). (3) The
+  //     stall watchdog (armExportWatchdog) bounds the "worker booted but
+  //     never answers" family with the coded EXPORT_STALLED.
   function onBurnIn(settings: ExportSettings): void {
     const snapshot = buildSnapshot()
     if (snapshot === null || exportDeps === undefined || currentProject === null) return
-    // the run row (progress + cancel) lives behind the backdrop — the dialog
-    // hands off to it.
     setExportOpen(false)
     const assetName = currentProject.asset.name
+    const projectId = currentProject.id
+    const container = currentProject.asset.container
+    // FR-207.1: the row exists the INSTANT the click lands — before any
+    // await. The provisional jobId is locally unique (never a worker jobId),
+    // reconciled to handle.jobId once start() returns.
+    exportRunSeqRef.current += 1
+    const provisionalId = `burn-in-pending-${exportRunSeqRef.current}`
+    const session = { id: provisionalId, cancelled: false }
+    exportSessionRef.current = session
+    exportHandleRef.current = null
+    exportCancellingRef.current = false
+    setExportToast(null)
+    setExportRun({ jobId: provisionalId, snapshotVersion: snapshot.snapshotVersion, processedSec: 0, totalSec: snapshot.asset.duration, cancelling: false })
+    armExportWatchdog(provisionalId)
+    const failCoded = (code: string): void => {
+      if (exportSessionRef.current !== session) return
+      clearExportWatchdog()
+      exportSessionRef.current = null
+      exportHandleRef.current = null
+      setExportToast({ primary: EXPORT_TOAST_COPY[code] ?? EXPORT_TOAST_GENERIC, code })
+      setExportRun((prev) => (prev !== null && prev.jobId === provisionalId ? null : prev))
+    }
+    const abandoned = (): boolean => exportSessionRef.current !== session || session.cancelled
     void (async () => {
-      const blob = await exportDeps.getSourceBlob(currentProject.id)
-      if (blob === null) {
-        setExportToast('MEDIA_UNAVAILABLE')
+      let blob: Blob | null
+      try {
+        blob = await exportDeps.getSourceBlob(projectId)
+      } catch (err) {
+        // FR-207.2: the throw branch (context.ts NO_MEDIA_SOURCE /
+        // MEDIA_FETCH_FAILED) — surfaced with its code, never unobserved.
+        failCoded(exportFailureCode(err))
         return
       }
-      const file = new File([blob], assetName, { type: `video/${currentProject.asset.container ?? 'mp4'}` })
-      const handle = exportDeps.exportService.start(snapshot, file, settings)
+      if (abandoned()) return
+      if (blob === null) {
+        failCoded('MEDIA_UNAVAILABLE')
+        return
+      }
+      let handle: ExportHandle
+      try {
+        const file = new File([blob], assetName, { type: `video/${container ?? 'mp4'}` })
+        handle = exportDeps.exportService.start(snapshot, file, settings)
+      } catch (err) {
+        // FR-207.3: a synchronous start() failure (worker unavailable).
+        failCoded(exportFailureCode(err))
+        return
+      }
+      if (abandoned()) {
+        // cancelled while the source resolved — abandon the job just started.
+        void handle.cancel().catch(() => undefined)
+        return
+      }
       exportHandleRef.current = handle
       exportCancellingRef.current = false
-      setExportRun({ jobId: handle.jobId, snapshotVersion: snapshot.snapshotVersion, processedSec: 0, totalSec: snapshot.asset.duration, cancelling: false })
+      session.id = handle.jobId
+      exportSessionRef.current = session
+      setExportRun((prev) => (prev !== null && prev.jobId === provisionalId ? { ...prev, jobId: handle.jobId } : prev))
+      armExportWatchdog(handle.jobId)
       handle.subscribe((event) => {
         if (event.t === 'job:progress') {
           setExportRun((prev) => (prev === null || prev.jobId !== event.jobId ? prev : { ...prev, processedSec: event.processedSec, totalSec: event.totalSec }))
+          armExportWatchdog(event.jobId)
         } else if (event.t === 'export:result') {
+          clearExportWatchdog()
           void (async () => {
             const { saveBlob } = await import('../export/save-file')
-            const out = await saveBlob(event.blob, `${assetName.replace(/\.[^.]+$/, '')}.mp4`, 'video/mp4')
-            setExportToast(out.via === 'cancelled' ? 'Download cancelled' : out.via === 'picker' ? `Saved to ${out.fileName}` : 'Download')
-          })()
+            try {
+              const out = await saveBlob(event.blob, `${assetName.replace(/\.[^.]+$/, '')}.mp4`, 'video/mp4')
+              setExportToast({ primary: out.via === 'cancelled' ? 'Download cancelled' : out.via === 'picker' ? `Saved to ${out.fileName}` : 'Download', code: null })
+            } catch {
+              setExportToast({ primary: EXPORT_TOAST_COPY.SAVE_FAILED ?? EXPORT_TOAST_GENERIC, code: 'SAVE_FAILED' })
+            }
+            if (exportSessionRef.current === session) exportSessionRef.current = null
+            if (exportHandleRef.current?.jobId === event.jobId) exportHandleRef.current = null
+            // FR-207.4: no spurious stall after success (watchdog already
+            // cleared above). The row itself STAYS MOUNTED after the save
+            // settles — the frozen CC-202.6 reader samples the final 100 %
+            // tick from it (unit-202 contract, behaviour-identical).
+          })().catch(() => undefined)
         } else if (event.t === 'job:error') {
-          setExportToast(event.error.code)
+          clearExportWatchdog()
+          if (exportSessionRef.current === session) exportSessionRef.current = null
+          setExportToast({ primary: EXPORT_TOAST_COPY[event.error.code] ?? EXPORT_TOAST_GENERIC, code: event.error.code })
           setExportRun(null)
           exportHandleRef.current = null
         } else if (event.t === 'job:done') {
-          // keep the row until the save settles; cleared by toast expiry effect
+          // terminal: the watchdog is satisfied by the worker answering; the
+          // row stays mounted until the export:result save settles (CC-202.6).
+          clearExportWatchdog()
         }
       })
-    })()
+    })().catch((err: unknown) => {
+      // FR-207.2/3 belt-and-braces: nothing below the branches above may
+      // reject unobserved either — a coded error, not silence.
+      failCoded(exportFailureCode(err))
+    })
   }
 
   // Always-on: the whole shell accepts drops (FR-2.0.3 Media-tab re-import
@@ -1248,7 +1425,17 @@ export function Workbench(props: WorkbenchProps): ReactNode {
       {exportRun !== null && (
         <div className="ws-export-progress" data-testid="export-progress" role="status">
           <span data-testid="export-snapshot-version">snapshot v{exportRun.snapshotVersion}</span>
-          <span>
+          {/* FR-207.2 (unit-207): a REAL determinate progressbar —
+              aria-valuenow 0…100 from processedSec/totalSec (the unit-114
+              doctrine, mirrors job-progressbar) — keeping the %/timecodes
+              span text the frozen CC-202.6 reader parses. */}
+          <span
+            role="progressbar"
+            aria-label="Export progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.min(100, Math.max(0, Math.round((exportRun.processedSec / Math.max(exportRun.totalSec, 0.001)) * 100)))}
+          >
             {Math.round((exportRun.processedSec / Math.max(exportRun.totalSec, 0.001)) * 100)}% · {exportRun.processedSec.toFixed(1)} s / {exportRun.totalSec.toFixed(1)} s
           </span>
           <button
@@ -1265,7 +1452,13 @@ export function Workbench(props: WorkbenchProps): ReactNode {
               const handle = exportHandleRef.current
               exportHandleRef.current = null
               exportCancellingRef.current = true
-              setExportToast('CANCELLED')
+              // unit-207 (FR-207.4): a cancelled run is never stall-declared
+              // afterwards; a pending source resolve abandons its job at the
+              // session guard instead of mounting a ghost.
+              if (exportSessionRef.current !== null) exportSessionRef.current.cancelled = true
+              exportSessionRef.current = null
+              clearExportWatchdog()
+              setExportToast({ primary: EXPORT_TOAST_COPY.CANCELLED ?? EXPORT_TOAST_GENERIC, code: 'CANCELLED' })
               if (handle === null) {
                 setExportRun(null)
                 return
@@ -1282,7 +1475,14 @@ export function Workbench(props: WorkbenchProps): ReactNode {
       )}
       {exportToast !== null && (
         <div data-testid="export-toast" role="status" className="ws-toast">
-          {exportToast}
+          {exportToast.code === null ? (
+            <span>{exportToast.primary}</span>
+          ) : (
+            <>
+              <span className="ws-toast-primary">{exportToast.primary}</span>
+              <span className="ws-toast-detail">{exportToast.code}</span>
+            </>
+          )}
         </div>
       )}
       {exportOpen && exportDialog !== null && currentProject !== null
