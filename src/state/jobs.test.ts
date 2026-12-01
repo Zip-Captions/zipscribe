@@ -342,7 +342,17 @@ describe('unit-09: diar-lane sub-job fold (FR-09.1/.2/.4/.6)', () => {
 
   test('CC-09.1: a diarize-lane diar:frames marks the sub-job running', () => {
     const { jobs, emitDiar, jobId } = startDiarRun()
-    emitDiar({ t: 'diar:frames', jobId, frames: { speakers: 2, frames: [{ start: 0, end: 30, speaker: 0, prob: 0.9 }, { start: 30, end: 60, speaker: 1, prob: 0.95 }] } })
+    emitDiar({
+      t: 'diar:frames',
+      jobId,
+      frames: {
+        speakers: 2,
+        frames: [
+          { start: 0, end: 30, speaker: 0, prob: 0.9 },
+          { start: 30, end: 60, speaker: 1, prob: 0.95 },
+        ],
+      },
+    })
     expect(jobs.getState().diar, 'frames delivered → running').toEqual({ phase: 'running', code: null })
   })
 
@@ -412,7 +422,10 @@ describe('unit-09: diar-lane sub-job fold (FR-09.1/.2/.4/.6)', () => {
   test('CC-09.7: cancel kills the diar sub-job (diarize cancel + chip cleared)', () => {
     const { jobs, diarizeRequests, jobId } = startDiarRun()
     jobs.cancel()
-    expect(diarizeRequests.some((request) => request.t === 'cancel' && request.jobId === jobId), 'the diarize lane gets the same cancel triple').toBe(true)
+    expect(
+      diarizeRequests.some((request) => request.t === 'cancel' && request.jobId === jobId),
+      'the diarize lane gets the same cancel triple',
+    ).toBe(true)
     expect(jobs.getState().diar, 'no chip survives a cancelled run').toBeUndefined()
     expect(jobs.getState().running).toBeNull()
   })
