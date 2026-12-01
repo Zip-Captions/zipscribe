@@ -130,20 +130,87 @@ test.describe('CC-207.5 (L5 chromium): real Export MP4 click — never a silent 
     })
     await page.getByTestId('export-button').click()
     await expect(page.getByTestId('export-dialog')).toBeVisible()
+    // Concrete capability readiness (no fixed sleep): the MP4 resolution
+    // control only renders once the probe reached `full`, so the click that
+    // follows lands on the real burn-in affordance with the gate settled.
+    await expect(page.getByTestId('burnin-resolution'), 'capability probe settled to full (MP4 section rendered) before the click').toBeVisible({ timeout: 15_000 })
+    await expect(page.getByTestId('burnin-start'), 'the burn-in start control is present and startable').toBeVisible({ timeout: 5_000 })
+
+    // THE HARDENING (CI run 46592874391): in the production build the honest
+    // cached-null source resolve clears this row ~15–30 ms after the click
+    // (MutationObserver-measured), so the mount is TRANSIENT — and
+    // toBeVisible's CDP polling can miss it under full-suite main-thread
+    // contention (green in isolation, red in the loaded runner). An
+    // in-page MutationObserver witness armed BEFORE the click is
+    // event-driven and cannot miss the transient mount; t0 is stamped at the
+    // click itself, so the ≤ 2 s mount budget (FR-207.1) stays EXACT rather
+    // than being widened. The synchronous click-mount itself stays proven
+    // deterministically at L2 (tests/unit/export/unit207-burnin-surfacing).
+    await page.evaluate(() => {
+      const w = window as unknown as Record<string, unknown>
+      const witness: { t0: number | null; appearedMs: number | null; valuenow: string | null; valuemax: string | null } = { t0: null, appearedMs: null, valuenow: null, valuemax: null }
+      w.__zip207Witness = witness
+      const record = (row: Element): void => {
+        if (witness.appearedMs !== null) return
+        const bar = row.querySelector('[role="progressbar"]')
+        if (bar === null) return
+        witness.appearedMs = Math.round(performance.now() - (witness.t0 ?? performance.now()))
+        witness.valuenow = bar.getAttribute('aria-valuenow')
+        witness.valuemax = bar.getAttribute('aria-valuemax')
+      }
+      new MutationObserver((mutations) => {
+        for (const mutation of mutations) {
+          for (const node of mutation.addedNodes) {
+            if (node.nodeType !== Node.ELEMENT_NODE) continue
+            const element = node as Element
+            if (element.matches('[data-testid="export-progress"]')) record(element)
+            else {
+              const nested = element.querySelector('[data-testid="export-progress"]')
+              if (nested !== null) record(nested)
+            }
+          }
+        }
+      }).observe(document.documentElement, { childList: true, subtree: true })
+      document.addEventListener(
+        'click',
+        (event) => {
+          if (witness.t0 === null && (event.target as HTMLElement | null)?.closest('[data-testid="burnin-start"]') !== null) witness.t0 = performance.now()
+        },
+        true,
+      )
+    })
+
     const clickAt = Date.now()
     await page.getByTestId('burnin-start').click()
 
-    const row = page.getByTestId('export-progress')
-    await expect(row, 'the row must mount on the click even when the source cannot resolve — the handoff, not silence (FR-207.1)').toBeVisible({ timeout: 2_000 })
-    const bar = row.locator('[role="progressbar"]')
-    await bar.waitFor({ state: 'attached', timeout: 2_000 })
+    const appeared = await page
+      .waitForFunction(
+        () => {
+          const witness = (window as unknown as Record<string, { appearedMs: number | null } | undefined>).__zip207Witness
+          return witness !== undefined && witness.appearedMs !== null ? witness : undefined
+        },
+        undefined,
+        { timeout: 2_000, polling: 50 },
+      )
+      .then(async (handle) => (await handle.jsonValue()) as unknown as { appearedMs: number; valuenow: string | null; valuemax: string | null })
+      .catch(() => null)
+    expect(appeared, 'the row must mount on the click even when the source cannot resolve — the handoff, not silence (FR-207.1)').not.toBeNull()
+    const seen = appeared as { appearedMs: number; valuenow: string | null; valuemax: string | null }
+    expect(seen.appearedMs, 'run-row mount latency from the click is within the ≤ 2 s budget (event-driven witness, contention-immune)').toBeLessThanOrEqual(2_000)
+    expect(seen.valuenow, 'the run row exposes role=progressbar with aria-valuenow (FR-207.2)').not.toBeNull()
+    expect(seen.valuenow, 'determinate from the first paint (0 %)').toBe('0')
+    expect(seen.valuemax, 'progressbar declares aria-valuemax').not.toBeNull()
 
     const toast = page.getByTestId('export-toast')
     await expect(toast, 'a failed source resolution must surface a visible coded toast within seconds (FR-207.3) — never silence').toBeVisible({ timeout: 15_000 })
     await expect(toast, 'the coded failure is a polite status region').toHaveAttribute('role', 'status')
-    await expect(toast, 'the toast carries the coded failure (^[A-Z0-9_ …]$)').toContainText(/[A-Z][A-Z0-9_]{3,}/u)
+    // The source truly did not resolve: the toast carries one of the three
+    // honest source-failure codes — the built app's cached-null resolve
+    // surfaces MEDIA_UNAVAILABLE; the throw branch codes NO_MEDIA_SOURCE /
+    // MEDIA_FETCH_FAILED are pinned at L2 (SECURITY-03: codes only).
+    await expect(toast, 'the toast carries the coded source-failure (unresolvable-source precondition witnessed)').toContainText(/MEDIA_UNAVAILABLE|NO_MEDIA_SOURCE|MEDIA_FETCH_FAILED/u)
     expect(Date.now() - clickAt, 'surfacing latency from the click is bounded').toBeLessThanOrEqual(20_000)
-    await expect(row, 'the row clears after the coded failure — no orphan (FR-207.1)').toHaveCount(0, { timeout: 5_000 })
+    await expect(page.getByTestId('export-progress'), 'the row clears after the coded failure — no orphan (FR-207.1)').toHaveCount(0, { timeout: 5_000 })
     expect(pageErrors.filter((message) => /NO_MEDIA_SOURCE|MEDIA_FETCH_FAILED|MEDIA_UNAVAILABLE|Unhandled|unhandled/u.test(message)), 'no unhandled rejection escapes to the page (the #61 signature)').toEqual([])
   })
 })
