@@ -54,14 +54,14 @@ Closes #61 (UX review 2026-11-26, verdict PLAUSIBLE — harness could not reach 
 
 ## Completion Criteria
 
-- **CC-207.1** [L2] Click → run row + `role=progressbar[aria-valuenow]` mount **synchronously**, before the source resolve settles; progress advances with `job:progress`. (RED today: row only mounts after `await getSourceBlob` + `start()`.)
-- **CC-207.2** [L2] Source-null → `MEDIA_UNAVAILABLE`; source-**throw** (`NO_MEDIA_SOURCE`/`MEDIA_FETCH_FAILED`) → coded toast + row clears, never an unhandled rejection / silence. (RED today: no `.catch` → unobserved rejection, silent.)
-- **CC-207.3** [L2] `exportService.start()` throws synchronously → visible coded error + row clears (no silence).
-- **CC-207.4** [L2] Stall watchdog: no progress/terminal event in the window → `EXPORT_STALLED` + row clears; cleared on progress/success/cancel (no spurious post-terminal error).
-- **CC-207.5** [L5 chromium] Real "Export MP4" click on a video project: progressbar mounts ≤ 2 s, then reaches a File System Access save prompt **or** a coded error — never silent Idle (the #61 repro the UX review could not run).
-- **CC-207.6** [L2] Non-regression: sidecar Save path unchanged; `ExportDialog` capability gate unchanged (audio → no MP4; T3 → MP4 absent); `export-model.ts` gating legs green.
-- **CC-207.7** [MANUAL / reviewer kill-check] Mutations: (a) re-remove the `.catch` → CC-207.2 RED; (b) move the row-mount back after the `await` → CC-207.1 RED; (c) neuter the watchdog → CC-207.4 RED; (d) drop `role=progressbar` → CC-207.1 aria leg RED. Each mutation reddens exactly its leg; tree clean after. (Reviewer-performed; `docs/overnight-reports/unit-207.md` checklist.)
-- **CC-207.8** [MANUAL] Owner eyeball (chromium): press Export MP4 on a video project → progress visibly starts immediately, completes to a saved MP4 or a legible coded error; cancel mid-run returns to a clean idle. Record browser+version+result in the unit report.
+- [ ] **CC-207.1** (L2) Click → run row + `role=progressbar[aria-valuenow]` mount **synchronously**, before the source resolve settles; progress advances with `job:progress`. (RED today: row only mounts after `await getSourceBlob` + `start()`.)
+- [ ] **CC-207.2** (L2) Source-null → `MEDIA_UNAVAILABLE`; source-**throw** (`NO_MEDIA_SOURCE`/`MEDIA_FETCH_FAILED`) → coded toast + row clears, never an unhandled rejection / silence. (RED today: no `.catch` → unobserved rejection, silent.)
+- [ ] **CC-207.3** (L2) `exportService.start()` throws synchronously → visible coded error + row clears (no silence).
+- [ ] **CC-207.4** (L2) Stall watchdog: no progress/terminal event in the window → `EXPORT_STALLED` + row clears; cleared on progress/success/cancel (no spurious post-terminal error).
+- [ ] **CC-207.5** (L5 chromium) Real "Export MP4" click on a video project: progressbar mounts ≤ 2 s, then reaches a File System Access save prompt **or** a coded error — never silent Idle (the #61 repro the UX review could not run).
+- [ ] **CC-207.6** (L2) Non-regression: sidecar Save path unchanged; `ExportDialog` capability gate unchanged (audio → no MP4; T3 → MP4 absent); `export-model.ts` gating legs green.
+- [ ] **CC-207.7** `[MANUAL]` Reviewer kill-check mutations: (a) re-remove the `.catch` → CC-207.2 RED; (b) move the row-mount back after the `await` → CC-207.1 RED; (c) neuter the watchdog → CC-207.4 RED; (d) drop `role=progressbar` → CC-207.1 aria leg RED. Each mutation reddens exactly its leg; tree clean after. (Reviewer-performed; `docs/overnight-reports/unit-207.md` checklist.)
+- [ ] **CC-207.8** `[MANUAL]` Owner eyeball (chromium): press Export MP4 on a video project → progress visibly starts immediately, completes to a saved MP4 or a legible coded error; cancel mid-run returns to a clean idle. Record browser+version+result in the unit report.
 
 ## Exit gate (`.agent/` `knowledge/conventions.md` § Exit gates)
 
