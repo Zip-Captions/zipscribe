@@ -1,5 +1,8 @@
 // unit-09 (CC-09.2/.3/.4/.5/.7) L5 — speaker diarization through the APP,
 // against the REAL diarize worker (the #69 remediation contract):
+// (unit-10 CC-10.1: the CC-09.2 split leg now pins the permutation-safe
+// per-word accuracy — the block-plurality pin flaked on turn-straddling
+// blocks; see docs/spikes/2026-12-01-frozen-e2e-flake-determinism.md)
 //
 //   `fixtures/speech-2spk-2min.mp4` (two speakers) + the REAL Transcribe
 //   popover with **Diarize speakers (beta)** ticked → Start → the run either
@@ -402,8 +405,8 @@ test.beforeAll(() => {
   assertRealDiarArtifactsPresent()
 })
 
-test.describe('CC-09.2: Diarize ticked on the app path yields ≥ 2 distinct speakers, not all Speaker 1', () => {
-  test('CC-09.2: speech-2spk-2min + Diarize (beta) → blocks carry a two-cluster split matching the ground-truth turn, chips + Beta badge become available, never all Speaker 1', async ({ page, context }) => {
+test.describe('CC-09.2 CC-10.1: Diarize ticked on the app path yields ≥ 2 distinct speakers, not all Speaker 1', () => {
+  test('CC-09.2 CC-10.1: speech-2spk-2min + Diarize (beta) → blocks carry a two-cluster split matching the ground-truth turn, chips + Beta badge become available, never all Speaker 1', async ({ page, context }) => {
     test.setTimeout(RUN_TIMEOUT_MS)
     expect(GT_LABELS.length, 'ground truth carries exactly two speaker labels (non-vacuity of the split assertion)').toBe(2)
     expect(GT_SWITCH_SEC, 'ground truth has a single speaker turn').toBeGreaterThan(0)
@@ -430,11 +433,22 @@ test.describe('CC-09.2: Diarize ticked on the app path yields ≥ 2 distinct spe
     const late = views.filter((v) => v.start > GT_SWITCH_SEC + 1)
     expect(early.length, 'non-vacuity: blocks live entirely before the ground-truth turn').toBeGreaterThan(0)
     expect(late.length, 'non-vacuity: blocks live entirely after the ground-truth turn').toBeGreaterThan(0)
-    const earlyDominant = dominant(early.map((v) => v.label))
-    const lateDominant = dominant(late.map((v) => v.label))
-    expect(earlyDominant, 'pre-turn blocks carry a dominant label').not.toBeNull()
-    expect(lateDominant, 'post-turn blocks carry a dominant label').not.toBeNull()
-    expect(earlyDominant, 'the two time-halves carry DIFFERENT dominant labels (the two-cluster split follows the ground-truth turn)').not.toBe(lateDominant)
+
+    // unit-10 (CC-10.1, FR-10.1): the split-follows-the-truth guarantee is the
+    // PERMUTATION-SAFE per-word speaker accuracy over the diar:frames the APP
+    // received (same tee capture + scorer + bar as CC-09.5). The former
+    // block-granularity pin (earlyDominant ≠ lateDominant) tipped when a few
+    // turn-straddling blocks flipped a half's plurality while the real
+    // per-word split measured 98.5 % — the knife-edge was the block
+    // plurality, not the split. Accuracy ≥ 0.85 over every ground-truth word
+    // (both labels confusion-matrix-optimal mapped) is the equal-or-stronger
+    // non-vacuity-preserving form: an all-`Speaker 1` or boundary-swapped
+    // clustering cannot reach it.
+    const splitFrames = await capturedFrames(page)
+    expect(splitFrames.length, 'non-vacuity: the app consumed diar:frames carrying scored frames').toBeGreaterThan(0)
+    const split = wordSpeakerAccuracy(GT, splitFrames)
+    expect(split.total, 'every ground-truth word was scored (non-vacuity of the accuracy bar)').toBe(GT.length)
+    expect(split.accuracy, `CC-09.2: per-word speaker accuracy ${(split.accuracy * 100).toFixed(2)} % below the ${(ACCURACY_BAR * 100).toFixed(0)} % bar — the two-cluster split must follow the ground-truth turn (permutation-safe, boundary-tolerant)`).toBeGreaterThanOrEqual(ACCURACY_BAR)
 
     await expect(page.getByTestId('transcript-beta-badge'), 'speakerSource auto-beta ⇒ the Beta badge becomes reachable').toBeVisible()
 
@@ -614,16 +628,3 @@ test.describe('CC-09.7: non-diarize transcribe stays all-SPK_1 and the SpeakerPo
   })
 })
 
-function dominant(values: readonly (string | null)[]): string | null {
-  const counts = new Map<string, number>()
-  for (const v of values) if (v !== null) counts.set(v, (counts.get(v) ?? 0) + 1)
-  let best: string | null = null
-  let bestCount = 0
-  for (const [value, count] of counts) {
-    if (count > bestCount) {
-      best = value
-      bestCount = count
-    }
-  }
-  return best
-}

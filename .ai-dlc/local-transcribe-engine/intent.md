@@ -68,6 +68,7 @@ qualify at release (owner ruling 2026-11-09). Process evidence:
 | unit-07-caption-import | dev | unit-01, unit-05 |
 | unit-08-align-to-audio | dev | unit-05, unit-07 |
 | unit-09-diarization-activation | dev | unit-05, unit-06 |
+| unit-10-frozen-e2e-flake-determinism | dev | unit-09-diarization-activation, caption-studio-ui/unit-103-timeline |
 
 ## Risks
 
