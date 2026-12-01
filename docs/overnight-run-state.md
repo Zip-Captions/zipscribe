@@ -23,11 +23,12 @@ AGENTS.md § Session start / resume protocol carry everything.
 **Last updated: 2026-12-01 ~04:00 local.** develop tip **7e80248** (unit-08 align #86 + unit-09 diarization #87 both merged this session; #68/#69 closed+evidenced). This session also merged #85 (run-state), #83 (unit-114 status-truth, #60).
 
 **DECISION NEEDED — PR #88 (unit-207, #61 burn-in Export MP4 silent-failure) is COMPLETE but BLOCKED on an unrelated pre-existing flake.**
+
 - unit-207 branch `ai-dlc/styling-and-export/unit-207-burn-in-export-surfacing`, head **a67e8b9**, reviewer R1 **APPROVE**, verify:unit credits CC-207.1–.6, qual ACCEPT both-ways. **Its own CI legs are GREEN** (L5 `e2e/export/unit207-…spec.ts` CC-207.5 + CC-207.2 ✓; the L5 CC-207.2 full-suite-contention flake was root-caused + fixed tests-only in a67e8b9 — MutationObserver witness, 2 s budget kept). CI run 46606461674.
 - The ONLY red is the **frozen diarization e2e CC-09.2** `e2e/diarization/app-diarization.spec.ts:437` (`expect(earlyDominant).not.toBe(lateDominant)`) — failed BOTH attempts: real-worker pyannote clustering made **Speaker 1 dominant in BOTH time-halves** while the earlier non-vacuity asserts (:416 ≥2 clustered, :423 ≥2 distinct, :427 not-all-S1) PASSED ⇒ diarization genuinely surfaced ≥2 speakers; only the strict per-half "dominant differs" pin flaked. unit-207's diff touches NO diar/speaker/jobs/worker file (confirmed) — **not its fault, not its ownership**.
 - Chosen posture so far (defensible, per doctrine): do NOT re-run-hammer, do NOT silently loosen the frozen assertion, do NOT merge unit-207 on red. Three options for the human:
   - **(A)** Authorize a dedicated flake-remediation unit (ruling to edit the frozen CC-09.2 e2e: make the split pin robust to clustering variance, e.g. reuse CC-09.5's per-word ground-truth-accuracy ≥85% bar + wider turn guard-band, keeping a genuine non-vacuity). Then rebase #88 on develop → merge.
-  - **(B)** Authorize merging #88 now via one fully-green run (allow bounded honest re-runs of the *diarization* flake specifically, treating it as documented flake class #2), track its proper fix as a follow-up unit. 
+  - **(B)** Authorize merging #88 now via one fully-green run (allow bounded honest re-runs of the _diarization_ flake specifically, treating it as documented flake class #2), track its proper fix as a follow-up unit.
   - **(C)** Hold #88 as-is (READY) and take flake class #2 first on develop, then merge #88 rebased.
   - **Recommendation: (A)** — it's the same pattern as the zoomKey perf flake (class #1, 3 prior recurrences, also still unfixed). Both frozen-e2e flake classes deserve one proper remediation unit with a ruling rather than merge-blocking each PR.
 
