@@ -63,7 +63,7 @@ Zip-Captions/zipscribe --state open`. Known family (reference, don't re-file): #
 git status && git log --oneline -3            # note HEAD sha in your report header
 corepack pnpm install --frozen-lockfile       # if node_modules missing
 ls fixtures || corepack pnpm fixtures         # media fixtures (regenerates, no downloads)
-ls .cache/models/whisper-base-int8* 2>/dev/null || corepack pnpm models:fetch   # local model mirror
+ls .cache/models/whisper-base-timestamped 2>/dev/null || corepack pnpm models:fetch   # local model mirror
 ```
 
 The harness starts its own `vite preview` on `UX_PORT` with a fresh Playwright persistent
@@ -77,6 +77,13 @@ Per story: copy the template to `.night/ux-<id>.mjs`, fill `step(...)` bodies wi
 **role/text locators read from a live a11y dump first** (pattern: navigate, then
 `page.accessibility.snapshot()` / `getByRole` probing — dump before you locate), run, read
 `verdicts.json`, then write your verdicts table row for each step.
+
+**Prerequisite for transcript-row counts:** the transcript list is unmounted while the
+**Media** tab is active — a row count taken there is vacuously zero. Drivers must switch to
+the **Subtitles** tab (`page.getByRole('tab', { name: /Subtitles/ }).click()`) before counting
+rows, then assert non-zero on transcribed media. Sidecar saves are capturable headless via the
+harness picker stub (`window.__uxPickerRecords`) — `showSaveFilePicker` never emits a
+Playwright `download`, so don't wait for one.
 
 ## Story inventory (walk ALL of these; in this order)
 

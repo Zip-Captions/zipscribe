@@ -85,6 +85,13 @@ export const CLOSURE_ANCHOR_AUTHORIZED_MODS: readonly string[] = [
   // Strictly measurement-robustness, no assertion removed.
   'e2e/diarization/app-diarization.spec.ts',
   'e2e/timeline/perf-10k-latency.spec.ts',
+  // unit-115 (orchestrator-authorized scope, #67, PR #92): the UX-walk
+  // harness template is scripts/** tooling (never app src/**) — this branch
+  // legitimately fixes its 8 filed defects, incl. the SECURITY-03
+  // evidence-artifact text leak (import resolves via @playwright/test,
+  // local-date evidence folder, in-repo downloadsPath, ancestor-aware
+  // panelOverlaps, WritableStream picker stub; 9ac0cd2).
+  'scripts/ux-walk.template.mjs',
   // unit-11 FR-11.1/FR-11.2 (orchestrator flake-determinism [RULING], unit file
   // closes #93): the frozen CC-102.2 element-clock non-vacuity became an
   // event-driven play-ready + witnessed-max-advance gate (±33 ms wrap tolerance
