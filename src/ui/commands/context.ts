@@ -18,6 +18,9 @@ export interface ContextInput {
   inTimelineRegion: boolean
   inTranscriptRegion: boolean
   searchOpen: boolean
+  /** unit-116 EXTENDS (#62): a header overlay (Transcribe popover / ⋯ menu)
+   *  is open — the `overlay-open` gate input. Pass-through, like searchOpen. */
+  overlayOpen: boolean
   hasSelection: boolean
   selection?: CommandSelection | null
 }
@@ -26,6 +29,8 @@ export interface CommandContext {
   focus: CommandFocus
   selection: CommandSelection | null
   searchOpen: boolean
+  /** unit-116 EXTENDS: carried through from ContextInput (pure pass-through). */
+  overlayOpen: boolean
 }
 
 const INPUT_TAGS: ReadonlySet<string> = new Set(['INPUT', 'TEXTAREA', 'SELECT'])
@@ -37,5 +42,5 @@ export function resolveContext(input: ContextInput): CommandContext {
   else if (input.inTimelineRegion) focus = 'timeline'
   else if (input.inTranscriptRegion) focus = 'transcript'
   const selection = input.hasSelection && input.selection !== null && input.selection !== undefined ? input.selection : null
-  return { focus, selection, searchOpen: input.searchOpen }
+  return { focus, selection, searchOpen: input.searchOpen, overlayOpen: input.overlayOpen }
 }

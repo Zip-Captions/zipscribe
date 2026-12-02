@@ -34,7 +34,7 @@ import type { RafDriver } from '../../state/services/playback/arbitrator'
 import type { StageController } from '../../app/stage'
 import type { VisualizerRuntime } from '../../app/visualizer-runtime'
 import type { OverlayRenderer } from '../canvas/overlay'
-import { registerCommandHandler } from '../commands/registry'
+import { registerCommandHandler, registerOverlayOpenReader } from '../commands/registry'
 import { ShortcutsOverlay } from '../commands/ShortcutsOverlay'
 import { useCommands } from '../commands/useCommands'
 import { useEditorCommands } from '../commands/useEditorCommands'
@@ -915,6 +915,67 @@ export function Workbench(props: WorkbenchProps): ReactNode {
   // both the ⋯ menu (PwaChrome) and the TranscribePopover fast-fail
   // suggestion open the SAME panel. Only reachable when the pwa slot mounts.
   const [modelsPanelOpen, setModelsPanelOpen] = useState(false)
+  // unit-116 (FR-116.1–.4, #62): single-overlay discipline — the ⋯ menu open
+  // state is hoisted here (PwaChrome renders controlled) so opening either
+  // header overlay closes the other; no global store (the coordination lives
+  // exactly where the popover already lived). Escape arrives through the
+  // registry (`overlay.close`, the [RULING] — useCommands stays the only
+  // keydown consumer); outside dismissal is a document POINTERDOWN added on
+  // open and removed on close (never a keyboard handler).
+  const [menuOpen, setMenuOpen] = useState(false)
+  const transcribeButtonRef = useRef<HTMLButtonElement>(null)
+  const transcribeWrapRef = useRef<HTMLSpanElement>(null)
+  const openPopover = useCallback((): void => {
+    setPopoverOpen(true)
+    setMenuOpen(false)
+  }, [])
+  const togglePopover = useCallback((): void => {
+    if (!popoverOpen) setMenuOpen(false)
+    setPopoverOpen(!popoverOpen)
+  }, [popoverOpen])
+  // PwaChrome reports every ⋯-menu toggle here; opening the menu closes the
+  // popover (the mirror of openPopover — mutual exclusion, no global store).
+  const onMenuOpenChange = useCallback((open: boolean): void => {
+    setMenuOpen(open)
+    if (open) setPopoverOpen(false)
+  }, [])
+  // The `overlay-open` gate reader (registry reader-injection precedent,
+  // registerSearchOpenReader): the truth is React state, mirrored into a ref
+  // so the once-registered reader never reads a stale closure.
+  const overlayOpenRef = useRef(false)
+  overlayOpenRef.current = popoverOpen || menuOpen
+  useEffect(() => registerOverlayOpenReader(() => overlayOpenRef.current), [])
+  // `overlay.close` (Escape, gated overlay-open): close whichever overlay is
+  // open and return focus to its trigger. Re-registered while an overlay is
+  // open so the handler sees the current state (registerCommandHandler
+  // ownership precedent — the mounted surface owns its handler).
+  useEffect(() => {
+    if (!popoverOpen && !menuOpen) return
+    return registerCommandHandler('overlay.close', () => {
+      if (popoverOpen) {
+        setPopoverOpen(false)
+        transcribeButtonRef.current?.focus()
+      } else if (menuOpen) {
+        setMenuOpen(false)
+        document.querySelector<HTMLButtonElement>('.shell-pwa-menu-button')?.focus()
+      }
+    })
+  }, [popoverOpen, menuOpen])
+  // FR-116.2 (#62): outside POINTERDOWN dismisses the popover — added on
+  // open, removed on close (no leak). Anything inside the trigger's wrapper
+  // (trigger + popover + its surfaces) keeps the popover open.
+  useEffect(() => {
+    if (!popoverOpen) return
+    const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target as Node | null
+      if (target === null) return
+      if (transcribeWrapRef.current?.contains(target) === true) return
+      setPopoverOpen(false)
+      transcribeButtonRef.current?.focus()
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => document.removeEventListener('pointerdown', onPointerDown)
+  }, [popoverOpen])
   // FR-105.4 (US-2.3.3): the ⌘/ shortcuts overlay is Workbench-owned (the
   // frozen seam mounts it when view.shortcuts-overlay dispatches); Esc /
   // backdrop close flows through ShortcutsOverlay's onClose.
@@ -1360,10 +1421,11 @@ export function Workbench(props: WorkbenchProps): ReactNode {
             design.md; the panel + toast are fixed overlays so the header
             never gains height (frozen transcript layout budgets). */}
         {props.pwa !== undefined && (
-          <PwaChrome jobs={jobs} persistence={props.persistence} modelCache={props.pwa.modelCache} persistenceDeps={props.pwa.persistenceDeps} panelOpen={modelsPanelOpen} onPanelOpen={setModelsPanelOpen} />
+          <PwaChrome jobs={jobs} persistence={props.persistence} modelCache={props.pwa.modelCache} persistenceDeps={props.pwa.persistenceDeps} panelOpen={modelsPanelOpen} onPanelOpen={setModelsPanelOpen} menuOpen={menuOpen} onMenuOpenChange={onMenuOpenChange} />
         )}
-        <span className="ws-transcribe-wrap">
+        <span className="ws-transcribe-wrap" ref={transcribeWrapRef}>
           <button
+            ref={transcribeButtonRef}
             type="button"
             data-testid="transcribe-button"
             className="ws-button ws-button-primary"
@@ -1372,7 +1434,7 @@ export function Workbench(props: WorkbenchProps): ReactNode {
             // affordance for a media-less workspace is the DropZone.
             disabled={currentProject === null || isBlankMediaAsset(currentProject.asset) || jobsState.running !== null}
             onClick={() => {
-              setPopoverOpen((open) => !open)
+              togglePopover()
             }}
           >
             Transcribe
@@ -1516,6 +1578,11 @@ export function Workbench(props: WorkbenchProps): ReactNode {
                     className="ws-tab"
                     onClick={() => {
                       setTab(entry.id)
+                      // unit-116 (FR-116.2, #62 step 5): switching the sidebar
+                      // tab dismisses the popover too (the outside-pointerdown
+                      // path covers the mouse; this also covers keyboard tab
+                      // activation, which never pointerdowns).
+                      setPopoverOpen(false)
                     }}
                   >
                     {entry.label}
@@ -1568,7 +1635,7 @@ export function Workbench(props: WorkbenchProps): ReactNode {
                       onNewProjectPending={onNewProjectPending}
                       onRestartTranscription={(id) => {
                         onRestartTranscription?.(id)
-                        setPopoverOpen(true)
+                        openPopover()
                       }}
                       relinkMismatch={relinkMismatch}
                       onRelinkKeep={onRelinkKeep}
@@ -1605,7 +1672,7 @@ export function Workbench(props: WorkbenchProps): ReactNode {
                       onNewProjectPending={onNewProjectPending}
                       onRestartTranscription={(id) => {
                         onRestartTranscription?.(id)
-                        setPopoverOpen(true)
+                        openPopover()
                       }}
                       relinkMismatch={relinkMismatch}
                       onRelinkKeep={onRelinkKeep}
@@ -1646,7 +1713,7 @@ export function Workbench(props: WorkbenchProps): ReactNode {
                 className="ws-button"
                 onClick={() => {
                   onRestartTranscription?.(currentProject.id)
-                  setPopoverOpen(true)
+                  openPopover()
                 }}
               >
                 Re-run transcription

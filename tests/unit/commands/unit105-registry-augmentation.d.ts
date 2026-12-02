@@ -46,6 +46,10 @@ declare module '@ui/commands/registry' {
     timelineFocused?: boolean
     searchOpen?: boolean
     editing?: boolean
+    /** unit-116 EXTENDS (#62, additive): the `overlay-open` gate input —
+     *  while true, an open `overlay-open` row outranks `not-editing` rows
+     *  (precedenceRank 0) for its chord. */
+    overlayOpen?: boolean
   }
 
   /** Isolated registry instance (conflict/precedence unit tests — L1, no

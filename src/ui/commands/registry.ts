@@ -31,6 +31,16 @@
 // FR-105.6 palette/docs catalog. Chord validation goes through
 // './keyspec' (single grammar, CC-105.3).
 //
+// unit-116 EXTENDS (additive only — every frozen row above stays
+// byte-identical, reviewer byte-check CC-116.8c; design.md § Keyboard
+// shortcuts "Close topmost overlay" row): the `overlay-open` gate value +
+// the `overlay.close` (Escape) row and the registerOverlayOpenReader
+// reader-injection (registerSearchOpenReader precedent) so the mounted shell
+// reports which header overlay is open. While an overlay is open the row
+// (precedenceRank 0, above `not-editing`) wins Escape from
+// `transcript.deselect`; with none open the gate is closed and deselect
+// keeps Escape exactly as before.
+//
 // Components never bind keys themselves (ui/commands/useCommands.ts is the
 // only consumer of `dispatchCommand` from the DOM side).
 
@@ -40,8 +50,8 @@ export interface CommandBinding {
   id: string
   /** Normalized chord, e.g. 'Alt+1', 'Ctrl+Alt+2', 'Z+ArrowLeft' (design.md shortcut table format). */
   keys: string
-  /** Gate: never fire while a text-editing path (project-name input) has focus; (unit-103) only while the timeline region has DOM focus; (unit-104) only while the transcript search is open (design.md "with search open"). */
-  when?: 'not-editing' | 'timeline-focused' | 'search-open'
+  /** Gate: never fire while a text-editing path (project-name input) has focus; (unit-103) only while the timeline region has DOM focus; (unit-104) only while the transcript search is open (design.md "with search open"); (unit-116) only while a header overlay (Transcribe popover / ⋯ menu) is open. */
+  when?: 'not-editing' | 'timeline-focused' | 'search-open' | 'overlay-open'
 }
 
 // design.md § Keyboard shortcuts (v1 map) — the complete shell subset
@@ -156,7 +166,15 @@ const UNIT_105_BINDINGS: readonly CommandBinding[] = [
   { id: 'qc.previous-issue', keys: "Ctrl+Shift+'", when: 'not-editing' },
 ]
 
-const ALL_BINDINGS: readonly CommandBinding[] = [...SHELL_BINDINGS, ...TIMELINE_BINDINGS, ...UNIT_104_BINDINGS, ...UNIT_105_BINDINGS]
+// unit-116 EXTENDS (issue #62, design.md "Close topmost overlay" row — the
+// ONLY delta on the frozen table, additive): Escape closes whichever header
+// overlay is open while the `overlay-open` gate is open (the shell reports
+// it through registerOverlayOpenReader). The frozen `transcript.deselect`
+// Escape row above is untouched; this row simply outranks it while an
+// overlay is open (precedenceRank 0 vs not-editing 2).
+const UNIT_116_BINDINGS: readonly CommandBinding[] = [{ id: 'overlay.close', keys: 'Escape', when: 'overlay-open' }]
+
+const ALL_BINDINGS: readonly CommandBinding[] = [...SHELL_BINDINGS, ...TIMELINE_BINDINGS, ...UNIT_104_BINDINGS, ...UNIT_105_BINDINGS, ...UNIT_116_BINDINGS]
 
 type CommandHandler = () => void
 
@@ -173,7 +191,7 @@ interface RuntimeEntry {
 
 const runtimeEntries: RuntimeEntry[] = []
 
-const WHEN_VALUES: ReadonlySet<string> = new Set(['not-editing', 'timeline-focused', 'search-open'])
+const WHEN_VALUES: ReadonlySet<string> = new Set(['not-editing', 'timeline-focused', 'search-open', 'overlay-open'])
 
 function toCommandBinding(binding: BindingRecord): CommandBinding {
   const when = binding.when !== undefined && WHEN_VALUES.has(binding.when) ? (binding.when as CommandBinding['when']) : undefined
@@ -256,6 +274,25 @@ export function isSearchOpen(): boolean {
   return searchOpenReader !== null && searchOpenReader()
 }
 
+// The unit-116 `overlay-open` gate (issue #62): the truth is the shell's
+// popover/menu open state — the mounted Workbench registers the reader here
+// (registerSearchOpenReader precedent). No reader mounted ⇒ the gate is
+// CLOSED (the overlay.close row is inert without a shell, and no handler
+// would exist anyway).
+let overlayOpenReader: (() => boolean) | null = null
+
+export function registerOverlayOpenReader(read: () => boolean): () => void {
+  const previous = overlayOpenReader
+  overlayOpenReader = read
+  return () => {
+    if (overlayOpenReader === read) overlayOpenReader = previous
+  }
+}
+
+export function isOverlayOpen(): boolean {
+  return overlayOpenReader !== null && overlayOpenReader()
+}
+
 /** No-op-safe: unknown ids throw; gated bindings are skipped while their gate is closed. */
 export function dispatchCommand(id: string): void {
   const binding = getCommandBindings().find((candidate) => candidate.id === id)
@@ -265,6 +302,7 @@ export function dispatchCommand(id: string): void {
   if (binding.when === 'not-editing' && isEditing()) return
   if (binding.when === 'timeline-focused' && !isTimelineFocused()) return
   if (binding.when === 'search-open' && !isSearchOpen()) return
+  if (binding.when === 'overlay-open' && !isOverlayOpen()) return
   handlers.get(id)?.()
 }
 
@@ -290,22 +328,27 @@ interface ResolveContext {
   timelineFocused?: boolean
   searchOpen?: boolean
   editing?: boolean
+  overlayOpen?: boolean
 }
 
-function gateOpen(when: string | undefined, ctx: { timelineFocused: boolean; searchOpen: boolean; editing: boolean }): boolean {
+function gateOpen(when: string | undefined, ctx: { timelineFocused: boolean; searchOpen: boolean; editing: boolean; overlayOpen: boolean }): boolean {
   if (when === 'timeline-focused') return ctx.timelineFocused
   if (when === 'search-open') return ctx.searchOpen
   if (when === 'not-editing') return !ctx.editing
+  if (when === 'overlay-open') return ctx.overlayOpen
   return true
 }
 
 // Frozen resolver precedence (unit105-registry-augmentation.d.ts):
 // focused-panel scope > global, then open-gate timeline-focused > open-gate
-// search-open > not-editing (while not editing) > ungated.
+// search-open > not-editing (while not editing) > ungated. unit-116 EXTENDS:
+// open-gate `overlay-open` ranks with the panel gates (0) — above
+// `not-editing`, so while an overlay is open Escape resolves to
+// `overlay.close`; closed, the row never reaches the ranking (gate closed).
 function precedenceRank(entry: { binding: BindingRecord; scope: BindingScope }): number {
   const scopeRank = entry.scope === 'panel' ? 0 : 10
   const when = entry.binding.when
-  const gateRank = when === 'timeline-focused' ? 0 : when === 'search-open' ? 1 : when === 'not-editing' ? 2 : 3
+  const gateRank = when === 'timeline-focused' ? 0 : when === 'overlay-open' ? 0 : when === 'search-open' ? 1 : when === 'not-editing' ? 2 : 3
   return scopeRank + gateRank
 }
 
@@ -325,7 +368,7 @@ export function createRegistry(options?: { dev?: boolean }) {
       return entries.map((entry) => ({ ...entry.binding }))
     },
     resolve(keys: string, ctx?: ResolveContext): BindingRecord | undefined {
-      const open = { timelineFocused: ctx?.timelineFocused ?? false, searchOpen: ctx?.searchOpen ?? false, editing: ctx?.editing ?? false }
+      const open = { timelineFocused: ctx?.timelineFocused ?? false, searchOpen: ctx?.searchOpen ?? false, editing: ctx?.editing ?? false, overlayOpen: ctx?.overlayOpen ?? false }
       const candidates = entries.map((entry, index) => ({ entry, index })).filter(({ entry }) => entry.binding.keys === keys && gateOpen(entry.binding.when, open))
       candidates.sort((a, b) => precedenceRank(a.entry) - precedenceRank(b.entry) || a.index - b.index)
       const first = candidates[0]
@@ -391,6 +434,8 @@ const CATALOG_META: Readonly<Record<string, CatalogMeta>> = {
   'panels.collapse.sidebar': { label: 'Collapse sidebar', category: 'View' },
   'panels.collapse.timeline': { label: 'Collapse timeline', category: 'View' },
   'translate.cycle-view': { label: 'Cycle transcript view', category: 'View' },
+  // unit-116 EXTENDS (#62): the additive overlay-dismissal row.
+  'overlay.close': { label: 'Close popover/menu', category: 'View' },
 }
 
 function defaultCatalogMeta(id: string): CatalogMeta {

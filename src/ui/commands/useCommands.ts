@@ -15,7 +15,7 @@
 //    frozen-binding spelling ('Meta+Shift+M', 'Ctrl+Shift+M', 'Ctrl+Alt+2').
 
 import { useEffect } from 'react'
-import { dispatchCommand, getCommandBindings, isEditing, isTimelineFocused, registerCommandHandler } from './registry'
+import { dispatchCommand, getCommandBindings, isEditing, isOverlayOpen, isTimelineFocused, registerCommandHandler } from './registry'
 import type { CommandBinding } from './registry'
 import type { SettingsStore } from '../../state/settings'
 
@@ -53,7 +53,15 @@ function resolveBinding(chord: string): CommandBinding | undefined {
     const gated = candidates.find((candidate) => candidate.when === 'timeline-focused')
     if (gated !== undefined) return gated
   }
-  return candidates.find((candidate) => candidate.when !== 'timeline-focused')
+  // unit-116 EXTENDS (#62): while a header overlay is open the `overlay-open`
+  // row wins (Escape → overlay.close, not transcript.deselect) — same
+  // reader-injection as the `search-open` gate resolves (registry.isOverlayOpen).
+  const overlayActive = isOverlayOpen()
+  if (overlayActive) {
+    const gated = candidates.find((candidate) => candidate.when === 'overlay-open')
+    if (gated !== undefined) return gated
+  }
+  return candidates.find((candidate) => candidate.when !== 'timeline-focused' && candidate.when !== 'overlay-open')
 }
 
 function focusRegion(region: 'sidebar' | 'stage' | 'timeline'): void {

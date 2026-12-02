@@ -234,6 +234,14 @@ export const DESIGN_ROW_CONTRACT: readonly DesignRowContract[] = [
     ],
   },
   {
+    // unit-116 EXTENDS (#62, orchestrator-added design row): Escape closes
+    // the open header overlay while the `overlay-open` gate is open.
+    action: 'Close topmost overlay (popover / ⋯ menu)',
+    tokens: ['Esc'],
+    owner: 'registry',
+    bindings: [{ id: 'overlay.close', keys: 'Escape', when: 'overlay-open' }],
+  },
+  {
     action: 'Find in transcript',
     tokens: ['⌘F'],
     owner: 'registry',

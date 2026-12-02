@@ -16,6 +16,7 @@ import { createFakeClock } from '../../../../src/test-support/fake-clock'
 import { createFakeImportService, createFakeModelCache, createFakeSettingsStorage, createProbingEngine, MEDIA_ASSET } from './fake-engine'
 import type { FakeEnginePort } from './fake-engine'
 import type { CaptionImportResult } from '@state/services/intake'
+import type { PersistenceDeps } from '@state/services/persistence'
 
 export interface MountOptions {
   /** Seed a project (drops straight into the workbench instead of the empty state). */
@@ -23,6 +24,10 @@ export interface MountOptions {
   cachedModels?: readonly ModelId[]
   importService?: ImportCaptionsService
   storageInitial?: Record<string, string>
+  /** unit-116 (L2): mount the PWA chrome slot (Offline chip + ⋯ menu) with the
+   *  fake model cache and a minimal persistence-deps double — the ⋯ menu needs
+   *  it; the panel itself only mounts on demand. */
+  pwa?: boolean
 }
 
 export interface MountedShell {
@@ -46,6 +51,14 @@ export async function mountWorkbench(options: MountOptions = {}): Promise<Mounte
   const importService = options.importService ?? service
   const intake = createIntakeService({ engine, jobs, project, importService })
   if (options.project) project.createProject(options.project.asset ?? MEDIA_ASSET, options.project.captionImport)
-  render(<Workbench jobs={jobs} settings={settings} project={project} intake={intake} />)
+  const persistenceDeps = {
+    clock: createFakeClock(1_730_000_000_000),
+    timers: { setTimeout, clearTimeout, setInterval, clearInterval },
+    estimateStorage: () => Promise.resolve({ usage: 0, quota: 0 }),
+    requestPersist: () => Promise.resolve(true),
+    probeFingerprint: () => Promise.reject(new Error('not used in the ⋯-menu mount')),
+    openFilePicker: () => Promise.resolve(null),
+  } as unknown as PersistenceDeps
+  render(<Workbench jobs={jobs} settings={settings} project={project} intake={intake} pwa={options.pwa === true ? { modelCache, persistenceDeps } : undefined} />)
   return { engine, jobs, settings, project, intake, importService, writes }
 }
