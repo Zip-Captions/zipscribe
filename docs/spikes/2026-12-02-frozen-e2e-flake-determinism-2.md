@@ -122,10 +122,13 @@ zero `retry #1` lines (`.night/u11-full-chromium.log`) — the two legs ran gree
    leg step (baseline save, relink) still passed. Reverted.
 `git status --porcelain` shows only the intended unit files at commit.
 
-**Criteria attribution (unit-10 precedent):** the two leg test titles gained the
-unit-11 ID additively (`CC-102.2 CC-11.1: …`, `CC-204.8 CC-11.2: …`) so
-`verify:unit`'s junit citation credits CC-11.1/CC-11.2 — original title text
-preserved verbatim, same pattern unit-10 used for `CC-09.2 CC-10.1`.
+**Criteria attribution (unit-10 precedent):** the two legs' `describe` (and test)
+titles gained the unit-11 ID inside the LEADING citation run
+(`CC-102.2 CC-11.1: real-element playback sync`, `CC-204.8 CC-11.2: …`) so
+`verify:unit`'s junit citation (which reads the full `describe › test` junit
+name and counts only the leading ID run) credits CC-11.1/CC-11.2 — original
+title text preserved verbatim, same pattern unit-10 used for
+`CC-09.2 CC-10.1`.
 
 ## Anchor registrations (test-surface, unit-10 precedent)
 

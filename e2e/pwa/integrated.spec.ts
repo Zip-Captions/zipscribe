@@ -28,7 +28,7 @@ import { TAXI_ASSET } from '../export/helpers/export-harness'
 
 const INTEGRATED_PORT = 4317 // distinct from update.spec's 4316 (parallel workers)
 
-test.describe('CC-204.8: integrated offline PWA journey (chromium)', () => {
+test.describe('CC-204.8 CC-11.2: integrated offline PWA journey (chromium)', () => {
   test.skip(CHILD, CHILD_REASON)
   test.use({ serviceWorkers: 'allow' })
 

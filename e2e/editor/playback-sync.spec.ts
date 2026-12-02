@@ -31,7 +31,7 @@ async function openStage(page: import('@playwright/test').Page): Promise<void> {
   await page.waitForFunction(() => (window as unknown as { __zipEditorBridge?: EditorBridge }).__zipEditorBridge?.getEditorState().videoReady === true, undefined, { timeout: 20_000 })
 }
 
-test.describe('CC-102.2: real-element playback sync', () => {
+test.describe('CC-102.2 CC-11.1: real-element playback sync', () => {
   test.skip(process.env.ZIPSCRIBE_CHILD === '1', 'gates-scaffold child run: authoritative execution is the parent `pnpm test:e2e` / verify:unit')
 
   test('CC-102.2 CC-I2.7: after a seek the playhead updates within ≤ 1 frame', async ({ page }) => {
