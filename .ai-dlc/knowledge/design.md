@@ -128,6 +128,7 @@ Clipchamp keys verified ✔ (official docs); CapCut has no official list — com
 | Focus panels | `Alt+1/2/3` (sidebar/stage/timeline) | ✔ Clipchamp Alt+N |
 | Shortcuts overlay | `⌘/` | ✔ Clipchamp |
 | Confirm/cancel edit | `Enter` / `Esc`; `Shift+Enter` line break | ✔ CapCut convention |
+| Close topmost overlay (popover / ⋯ menu) | `Esc` | overlays only (unit-116 #62): while the Transcribe popover or the ⋯ menu is open, `Esc` closes the open overlay and returns focus to its trigger, taking precedence over `transcript.deselect`; no overlay open ⇒ `Esc` deselects (row above) as before. Outside-click (pointer) closes either. Additive `EXTENDS` row — existing frozen rows unchanged. |
 
 Rules: this table is the **complete** binding list — unit-105's snapshot test compares the registry to it, so a new binding means a new row here first. Shortcuts registered through the single command registry (unit-105); never bound during `contenteditable` focus except save/undo/overlay; chord conflicts resolved in favor of table above; overlay + command palette (`⌘K`, later) share registry. Browser-reserved keys (`⌘W/T/N/Q`, `Ctrl+Tab`) can't be captured — never bind them. `⌘=`/`⌘-`/`⌘0` (+ `Ctrl` spellings), `⌘F`, `⌘S` and `Ctrl`+wheel/pinch override browser defaults via `preventDefault` (wheel listener must be non-passive) only while focus is inside the workbench.
 
