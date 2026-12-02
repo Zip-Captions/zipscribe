@@ -64,6 +64,22 @@ const FROZEN: Readonly<Record<string, string>> = {
   'e2e/pwa/update.spec.ts': 'e64ba9667c9bf1923d1af96f054b797e2b008623ffd8de152bccbd7d567ceba9',
 }
 
+/** Orchestrator flake-determinism [RULING] (unit-11 spec, closes #93 — the
+ *  same doctrine unit-10 registered via CLOSURE_ANCHOR_AUTHORIZED_MODS):
+ *  measurement-only hardening of the frozen CC-204.8 offline-autosave leg —
+ *  open-completed wait + pending-work witness + debounce flush + the
+ *  service's own write-confirmation replaced the fixed-sleep race; the
+ *  IDB-row persistence assertion (updatedAt advance, 30 s ceiling) is
+ *  byte-preserved. The ORIGINAL base bytes stay pinned (base) and the
+ *  amended bytes are pinned (head) — falsifiable, everything else stays
+ *  byte-strict (docs/spikes/2026-12-02-frozen-e2e-flake-determinism-2.md). */
+const AUTHORIZED_AMENDMENTS: Readonly<Record<string, { readonly base: string; readonly head: string }>> = {
+  'e2e/pwa/integrated.spec.ts': {
+    base: '3f816ec4945b00dae27111649ad2e87f7fea8e25c688c5aad2e8310a03f670d3',
+    head: '6633200b479485033513846835d46ee409e55a7a5dbb3940258535e8dd7d55fd',
+  },
+}
+
 const FROZEN_PATHS = Object.keys(FROZEN)
 
 function git(args: string[]): string {
@@ -99,13 +115,16 @@ describe('CC-114.6: the frozen registry/engine/PWA-registration/e2e-pwa/unit-304
         }),
     )
     for (const [rel, pinned] of Object.entries(FROZEN)) {
-      expect(sha256Of(readFileSync(new URL(rel, repoRoot))), `${rel} in the WORK TREE is byte-identical to the authored digest (the tests execute the work tree)`).toBe(pinned)
+      const amendment = AUTHORIZED_AMENDMENTS[rel]
+      expect(amendment?.base ?? pinned, `${rel}: the amendment entry (unit-11 [RULING]) keeps the authored base digest`).toBe(pinned)
+      const expected = amendment?.head ?? pinned
+      expect(sha256Of(readFileSync(new URL(rel, repoRoot))), `${rel} in the WORK TREE is byte-identical to the ${amendment === undefined ? 'authored' : 'unit-11 AUTHORIZED-AMENDED'} digest (the tests execute the work tree)`).toBe(expected)
       const committed = lsTree.get(rel)
       expect(committed, `${rel} is committed at HEAD`).toBeTruthy()
       expect(git(['hash-object', '--', rel]), `${rel} in the work tree matches its committed blob`).toBe(committed)
-      expect(sha256Of(gitBlob('HEAD', rel)), `${rel} as COMMITTED at HEAD is byte-identical to the authored digest`).toBe(pinned)
+      expect(sha256Of(gitBlob('HEAD', rel)), `${rel} as COMMITTED at HEAD is byte-identical to the ${amendment === undefined ? 'authored' : 'unit-11 AUTHORIZED-AMENDED'} digest`).toBe(expected)
       if (baseResolves) {
-        expect(sha256Of(gitBlob(FROZEN_BASE, rel)), `${rel} as committed at the ${FROZEN_BASE.slice(0, 7)} frozen base is byte-identical — the surface was never touched since the base`).toBe(pinned)
+        expect(sha256Of(gitBlob(FROZEN_BASE, rel)), `${rel} as committed at the ${FROZEN_BASE.slice(0, 7)} frozen base is byte-identical to the AUTHORED digest — ${amendment === undefined ? 'the surface was never touched since the base' : 'only the authorized amendment distinguishes HEAD (falsifiable, unit-11 [RULING])'}`).toBe(amendment?.base ?? pinned)
       }
     }
   })
@@ -126,8 +145,18 @@ describe('CC-114.6: the frozen registry/engine/PWA-registration/e2e-pwa/unit-304
       .split('\n')
       .map((line) => line.trim())
       .filter((line) => line !== '')
-      .filter((line) => !line.startsWith('A\t'))
-    expect(offenders, `unit-114 must not modify/delete/rename any frozen file (#50-A ruling + FR-114.7: MODEL_REGISTRY, protocol/model, register.ts, e2e/pwa/** and the unit-304 label legs stay as authored):\n${offenders.join('\n')}`).toEqual([])
+      .filter((line) => {
+        if (line.startsWith('A\t')) return false
+        const tab = line.indexOf('\t')
+        const status = tab < 0 ? line : line.slice(0, tab)
+        const path = tab < 0 ? '' : (line.slice(tab + 1).split('\t')[0] ?? '')
+        // The ONLY tolerated non-addition entry: the unit-11 [RULING]
+        // authorized amendment (M for that exact path, whose HEAD blob is
+        // digest-pinned by AUTHORIZED_AMENDMENTS above; any other M/D/R/C —
+        // or an amended path touched beyond its pinned head bytes — reddens).
+        return !(status.startsWith('M') && AUTHORIZED_AMENDMENTS[path] !== undefined)
+      })
+    expect(offenders, `unit-114 must not modify/delete/rename any frozen file (#50-A ruling + FR-114.7: MODEL_REGISTRY, protocol/model, register.ts, e2e/pwa/** and the unit-304 label legs stay as authored; sole exception: the unit-11 [RULING] digest-pinned amendment):\n${offenders.join('\n')}`).toEqual([])
     // Positive anchor: the diff machinery is live on this checkout — the same
     // query WITHOUT the frozen pathspec sees this unit's own additions.
     expect(git(['diff', '--name-only', FROZEN_BASE, 'HEAD']), 'the branch adds unit-114 files (the diff leg is live, not vacuous)').toMatch(/unit-114-status-truth|e2e\/status\/|tests\/unit\/status\//u)
