@@ -85,4 +85,15 @@ export const CLOSURE_ANCHOR_AUTHORIZED_MODS: readonly string[] = [
   // Strictly measurement-robustness, no assertion removed.
   'e2e/diarization/app-diarization.spec.ts',
   'e2e/timeline/perf-10k-latency.spec.ts',
+  // unit-11 FR-11.1/FR-11.2 (orchestrator flake-determinism [RULING], unit file
+  // closes #93): the frozen CC-102.2 element-clock non-vacuity became an
+  // event-driven play-ready + witnessed-max-advance gate (±33 ms wrap tolerance
+  // and the >0.5 s advance bar byte-identical) and the frozen CC-204.8 offline
+  // autosave wait became event-driven (open-completed + pending-work witness +
+  // debounce flush + service write-confirmation) with the IDB-row persistence
+  // assertion byte-preserved. No budget or assertion removed; non-vacuity
+  // re-proven by mutation kill-check (docs/spikes/2026-12-02-…). The two
+  // digest anchors carry the matching base-pinned amendment entries.
+  'e2e/editor/playback-sync.spec.ts',
+  'e2e/pwa/integrated.spec.ts',
 ]

@@ -78,19 +78,65 @@ test.describe('CC-102.2: real-element playback sync', () => {
       bridge.command('transport-loop-set', { start: a, end: b })
       bridge.command('transport-play', undefined)
 
-      return await new Promise<{ wrapped: boolean; minDistanceMs: number; advanced: number }>((resolve) => {
+      // unit-11 (FR-11.1), measurement-only load tolerance: the timing
+      // window starts only once the element is GENUINELY PLAYING (readyState
+      // ≥ 3 = HAVE_FUTURE_DATA, play() took effect → not paused) and its
+      // clock has WITNESSED a real advance of ≥ the non-vacuity bar —
+      // event-driven (timeupdate witness with a rAF fallback) under generous,
+      // load-tolerant ceilings instead of assuming it under a fixed window.
+      // The advance is the MAX observed element-clock delta (wrap-tolerant;
+      // the clockTime read stays on the sanctioned bridge reader, CC-102.5) —
+      // a genuinely frozen element still witnesses 0 and still fails. The
+      // wrap detection below and the ±33 ms tolerance are unchanged.
+      const PLAY_CEILING_MS = 15_000
+      const ADVANCE_BAR = 0.5 // the non-vacuity bar asserted below, unchanged
+      const ADVANCE_CEILING_MS = 15_000
+      const element = document.querySelector<HTMLMediaElement>('[data-testid="stage-video"]') ?? document.querySelector('video')
+      if (element === null) throw new Error('no stage media element')
+
+      const nextTick = (): Promise<void> =>
+        new Promise((resolve) => {
+          const done = (): void => {
+            element.removeEventListener('timeupdate', done)
+            resolve()
+          }
+          element.addEventListener('timeupdate', done, { once: true })
+          requestAnimationFrame(() => done())
+        })
+
+      const playStart = performance.now()
+      let startedPlaying = false
+      while (performance.now() - playStart < PLAY_CEILING_MS) {
+        startedPlaying = !element.paused && element.readyState >= 3 && bridge.getEditorState().playing
+        if (startedPlaying) break
+        await nextTick()
+      }
+
+      const startClock = bridge.getEditorState().clockTime
+      let advanced = 0
+      const witnessStart = performance.now()
+      while (performance.now() - witnessStart < ADVANCE_CEILING_MS) {
+        advanced = Math.max(advanced, bridge.getEditorState().clockTime - startClock)
+        if (advanced >= ADVANCE_BAR) break
+        await nextTick()
+      }
+      if (!startedPlaying || advanced < ADVANCE_BAR) {
+        return { startedPlaying, advanced, wrapped: false, minDistanceMs: Number.POSITIVE_INFINITY }
+      }
+
+      return await new Promise<{ startedPlaying: boolean; advanced: number; wrapped: boolean; minDistanceMs: number }>((resolve) => {
         let last = bridge.getEditorState().playhead
         let detected = false
         let minDistance = Number.POSITIVE_INFINITY
         const start = performance.now()
-        const startClock = bridge.getEditorState().clockTime
         const tick = (): void => {
           const s = bridge.getEditorState()
+          advanced = Math.max(advanced, s.clockTime - startClock)
           if (s.playhead < last - 0.05) detected = true
           if (detected) minDistance = Math.min(minDistance, Math.abs(s.playhead - a))
           last = s.playhead
           if (performance.now() - start > 4000) {
-            resolve({ wrapped: detected, minDistanceMs: detected ? minDistance * 1000 : Number.POSITIVE_INFINITY, advanced: s.clockTime - startClock })
+            resolve({ startedPlaying, advanced, wrapped: detected, minDistanceMs: detected ? minDistance * 1000 : Number.POSITIVE_INFINITY })
             return
           }
           requestAnimationFrame(tick)
@@ -99,6 +145,7 @@ test.describe('CC-102.2: real-element playback sync', () => {
       })
     }, { a: 20, b: 21 })
 
+    expect(wrap.startedPlaying, 'the element reached HAVE_FUTURE_DATA and play() took effect (non-vacuity)').toBe(true)
     expect(wrap.advanced, 'the element clock genuinely advanced (non-vacuity)').toBeGreaterThan(0.5)
     expect(wrap.wrapped, 'the playhead wrapped at the loop end').toBe(true)
     expect(wrap.minDistanceMs, `wrap lands within ±${LOOP_TOLERANCE_MS} ms of the loop start`).toBeLessThanOrEqual(LOOP_TOLERANCE_MS)
