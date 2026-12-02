@@ -37,7 +37,7 @@ Closes #67. `scripts/ux-walk.template.mjs` (the template every generated UX-revi
 ## Functional Requirements
 
 - **FR-115.1** All 8 defects fixed in `scripts/ux-walk.template.mjs`; the review brief `docs/ops/ux-review-agent-brief.md` corrected (model path `whisper-base-timestamped`; Subtitles-before-row-count note).
-- **FR-115.2 (SECURITY-03, load-bearing)** No caption/transcript/audio-derived text may be written to any evidence artifact by the template; record lengths/counts/codes only. Canary-safe (never `lantern`/`bridge before sunrise`/`short letter`).
+- **FR-115.2 (SECURITY-03, load-bearing)** No caption/transcript/audio-derived text may be written to any evidence artifact by the template; record lengths/counts/codes only. Canary-safe: the harness's evidence must never contain the standard SECURITY-03 canary tokens (named in `knowledge/domain.md`, not repeated here).
 - **FR-115.3** A template smoke self-check lives under `tests/` (node L2, no browser) exercising the pure helpers (geometry serialization, `panelOverlaps`, date-folder, import string, picker-stub shape) so the 8 fixes are regression-locked without a full browser run.
 - **FR-115.4 (frozen)** No `src/**`, no engine/worker, no frozen e2e, no `package.json`/pin change. Any such need → BLOCKED (ledger).
 
