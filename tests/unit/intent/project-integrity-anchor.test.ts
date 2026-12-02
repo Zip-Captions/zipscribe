@@ -55,7 +55,7 @@ const FROZEN: Readonly<Record<string, string>> = {
 const AUTHORIZED_AMENDMENTS: Readonly<Record<string, { readonly base: string; readonly head: string }>> = {
   'e2e/editor/playback-sync.spec.ts': {
     base: 'd278cd608e4ff194ec9bc89eaac196852728aedce1f5b9c6b02851a7f5f97d22',
-    head: '3f2a2a94c1ff7bb6759afe2128093115de1991cfb09a22f1ebe7f00adad5da39',
+    head: 'd6471ead5f4e65c7c4065a42e046a10c6f54d6148e63bc3e16901e1ed144828a',
   },
 }
 

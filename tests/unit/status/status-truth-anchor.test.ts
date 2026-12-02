@@ -76,7 +76,7 @@ const FROZEN: Readonly<Record<string, string>> = {
 const AUTHORIZED_AMENDMENTS: Readonly<Record<string, { readonly base: string; readonly head: string }>> = {
   'e2e/pwa/integrated.spec.ts': {
     base: '3f816ec4945b00dae27111649ad2e87f7fea8e25c688c5aad2e8310a03f670d3',
-    head: '508bb98e2d0e26ec64eed13d437202e33b14de792be1879335a4290305ccf506',
+    head: 'e92c50d4459b143269e16fd57055eff39900f49ff86ef58d0db642c422eed8d2',
   },
 }
 

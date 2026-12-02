@@ -43,7 +43,7 @@ test.describe('CC-204.8: integrated offline PWA journey (chromium)', () => {
     await server?.close()
   })
 
-  test('CC-204.8: shell → offline work → update prompt → models panel, audit clean end to end', async ({ page, context }) => {
+  test('CC-204.8 CC-11.2: shell → offline work → update prompt → models panel, audit clean end to end', async ({ page, context }) => {
     test.setTimeout(300_000)
     const base = server.url
     const audit = attachSecurityGuards(context, page)

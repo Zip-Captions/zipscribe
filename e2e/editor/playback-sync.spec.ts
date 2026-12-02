@@ -67,7 +67,7 @@ test.describe('CC-102.2: real-element playback sync', () => {
     expect(settle.seeks, 'the request issued exactly ONE media-element seek').toBe(1)
   })
 
-  test('CC-102.2: the loop region wraps b → a within ± 33 ms', async ({ page }) => {
+  test('CC-102.2 CC-11.1: the loop region wraps b → a within ± 33 ms', async ({ page }) => {
     test.setTimeout(90_000)
     await openStage(page)
 
