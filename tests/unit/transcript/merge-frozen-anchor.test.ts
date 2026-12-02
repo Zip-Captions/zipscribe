@@ -155,8 +155,8 @@ describe('CC-111.5: the frozen registry bindings, overlay suites and keyboard li
       .filter((line) => line.startsWith('-') && !line.startsWith('---'))
       .filter((line) => /\bid:\s*'[a-z]+\./u.test(line))
     expect(removedBindingRows, 'no frozen binding row was removed by the unit-116 EXTENDS').toEqual([])
-    expect(extendsDiff, 'the EXTENDS adds the overlay.close row').toMatch(/^\+.*overlay\.close/u)
-    expect(extendsDiff, 'the EXTENDS adds the overlay-open gate value').toMatch(/^\+.*overlay-open/u)
+    expect(extendsDiff, 'the EXTENDS adds the overlay.close row').toMatch(/^\+.*overlay\.close/mu)
+    expect(extendsDiff, 'the EXTENDS adds the overlay-open gate value').toMatch(/^\+.*overlay-open/mu)
     // Positive anchor: the diff machinery is live on this checkout — the same
     // query WITHOUT the frozen pathspec sees this unit's own additions.
     expect(git(['diff', '--name-only', base, 'HEAD']), 'the branch adds unit-111 files (the diff leg is live, not vacuous)').toMatch(/merge-journey|row-merge-affordances|merge-frozen-anchor/u)
