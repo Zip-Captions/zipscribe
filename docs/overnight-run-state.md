@@ -18,27 +18,30 @@ on a develop-based branch), read the identical-content backup
 one-line user prompt like "resume our planned work" must be enough: this file + the
 AGENTS.md § Session start / resume protocol carry everything.
 
-## CURRENT (2026-12-01 ~15:45) — supersedes the park snapshot below
+## CURRENT (2026-12-02 ~10:10) — supersedes the park snapshot below
 
-**Last updated: 2026-12-01 ~15:45 local.** develop tip **452720f**.
+**Last updated: 2026-12-02 ~10:10 local.** develop tip **b33d532**.
 
-**M5 (silent features) COMPLETE.** Merged + closed + evidenced this session:
+**M5 (silent features) COMPLETE. Flake-determinism follow-up COMPLETE.** Merged + closed + evidenced:
 
-- unit-08 align-to-audio **PR #86 → #68** (develop 6b89b7c).
-- unit-09 diarization-activation **PR #87 → #69** (develop 7e80248; real worker 2 speakers / 242 frames / 98.53 % accuracy).
-- **unit-10 frozen-e2e flake determinism PR #91** (develop fa3698d) — [RULING]-authorized hardening of the two flaky frozen L5 legs: diarization CC-09.2 block-dominant pin → permutation-safe `wordSpeakerAccuracy ≥0.85` (frozen scorer, non-vacuity re-proven by mutation 83.82 %<85 %), and `zoomKey` p95 → warmup + median-of-3-rounds (budget 16 ms byte-identical). Full chromium e2e now **zero-flaky**. This unblocked #88 (which the pre-existing diarization flake had merge-blocked).
-- unit-207 burn-in Export MP4 honest surfacing **PR #88 → #61** (develop 452720f; synchronous run-row + `role=progressbar` + `.catch` coded failures MEDIA_UNAVAILABLE/NO_MEDIA_SOURCE/MEDIA_FETCH_FAILED/WORKER_UNAVAILABLE + `EXPORT_STALLED` watchdog + L5 real-`showSaveFilePicker` repro; reviewer APPROVE, all mutations kill-check).
-- Also merged this session: #85 (run-state), #83 (unit-114 status-truth → #60), #89 (this file).
+- unit-08 align-to-audio **PR #86 → #68**; unit-09 diarization **PR #87 → #69**; unit-207 burn-in Export MP4 **PR #88 → #61**; unit-114 status-truth **PR #83 → #60**; run-state **PR #85 / #89**.
+- unit-10 frozen-e2e flake determinism **PR #91** — first two flake classes (diarization CC-09.2 → permutation-safe `wordSpeakerAccuracy ≥0.85`; `zoomKey` p95 → warmup + median-of-3-rounds, budget 16 ms byte-identical).
+- **unit-11 frozen-e2e flake determinism 2 PR #94 → develop `b33d532` (closes issue #93).** Hardened the three flake classes that tripped the intentional **CC-01.12 retry-pass guard** and were blocking merges: `e2e/editor/playback-sync.spec.ts` CC-102.2 (event-driven play-ready + witnessed-max-advance gate; ±33 ms wrap + >0.5 s bar byte-preserved), `e2e/pwa/integrated.spec.ts` CC-204.8 (event-driven open-completed + pending-work witness + debounce flush + service write-confirm; IDB-row persistence assertion byte-preserved), and `e2e/timeline/perf-10k-latency.spec.ts` CC-10.2 (ZOOM_ROUNDS 3→5 + inter-round settle; **median-of-per-round-p95 preserved, never min/best-of**; `P95_BUDGET_MS=16`/`SAMPLES`/warmup/non-vacuity all FROZEN). Reviewer R1+R2 PASS (independent mutations RED → reverted; anchor AUTHORIZED_AMENDMENTS dual-pins adjudicated authentic — base == true originals, tamper → RED). **CI quality PASS `46891210650` (zero retry-pass).** Full chromium zero-flaky.
 
-**The two frozen-e2e flake classes (zoomKey perf `e2e/timeline/perf-10k-latency.spec.ts`; diarization `e2e/diarization/app-diarization.spec.ts`) are now FIXED by #91 — no longer merge-blockers.** CI no longer trips on them.
+**All frozen-L5 flake classes are now FIXED (unit-10 + unit-11) — CI no longer trips on CC-01.12.** Doctrine that held: NEVER loosen a budget / non-vacuity / switch median→min; escalate genuine perf to a src-side unit instead.
+
+**Honest residual → follow-up issue #95 (backlog, non-blocking):** at a constant 6× throttle the genuine zoomKey input→state p95 is 15.5–17.9 ms (round medians ~13) — within ~1 ms of the frozen 16 ms budget; CI is bimodal (steady ≤5×; the 25.6 burst is absorbed by the settle). Needs a **src-side zoom-commit-latency** unit (and `src/state/project.ts:111` `setProjectName` silent-null-drop guard — the root of the CC-204.8 race). Both are frozen `src`, correctly NOT touched in #94.
+
+**IN FLIGHT — PR #92 (unit-115-ux-harness-tooling → closes #67), scripts/docs/tests-only, Reviewer-approved (R1 FAIL→R2 APPROVE, 310 files/2319 tests local).** Was merge-blocked only by the now-fixed flakes; `origin/develop` merged in (sole conflict `anchor-attestation.ts` resolved as union), head **9abbf1c**, **CI run `46909728450` pending** (quality ~1.5 h; re-poll — do NOT trust). **On green → squash-merge → closes #67.**
 
 **Remaining plan → NEXT:**
 
-1. **M6 small units** (per plan `docs/ops/overnight-plan-2026-11-27.md`): **#62 / #64 / #66 / #63 / #67** — author spec → test-author RED → builder → reviewer → CI → merge → evidence + ledger, one per unit. Read each issue + the plan's [RULING]s first.
-2. **FINAL roll-up**: per-story coverage audit (`reports/us-coverage.md`), `verify:intent` across intents, `docs/overnight-reports/`, then flip this run Status → COMPLETED.
-3. (Deferred, [DEPLOY]/owner-gated) unit-203 + CC-I3.9 + CC-01.14/15/16 Cloudflare — NOT for the overnight MVP-remediation run.
+1. **(first)** land **#92** when its CI is green (→ #67).
+2. **M6 small units** (per plan `docs/ops/overnight-plan-2026-11-27.md`): **#62 / #64 / #66 / #63** — author spec → test-author RED → builder → reviewer → CI → merge → evidence + ledger, one per unit. Read each issue + the plan's [RULING]s first. (Candidate homes: `caption-studio-ui/unit-116..119`.)
+3. **FINAL roll-up**: per-story coverage audit (`reports/us-coverage.md`), `verify:intent` across intents, `docs/overnight-reports/`, then flip this run Status → COMPLETED.
+4. (Deferred, [DEPLOY]/owner-gated) unit-203 + CC-I3.9 + CC-01.14/15/16 Cloudflare — NOT for this run. **#95** (src-side zoom latency) is backlog, owner-gated.
 
-Standing reminders: `corepack pnpm …` always; Playwright `--project=chromium` per-dir; qualification re-sign LAST after any `src/**` (incl. `src/**/*.test.ts`) change; verify:unit credits CC-IDs only when the leading test title carries the full `CC-x.y`; reviewer subagents can't post GitHub (orchestrator posts from `.night/`); SECURITY-03 codes/counts only, never the canaries.
+Standing reminders: `corepack pnpm …` always; Playwright `corepack pnpm exec playwright test <dir> --project=chromium` (avoid `pnpm test:e2e -- <spec>` filters); qualification re-sign LAST after any `src/**` (incl. `src/**/*.test.ts`) change; verify:unit credits CC-IDs only when the **leading** test title carries the full `CC-x.y`; reviewer subagents can't post GitHub (orchestrator posts from `.night/`); builder subagent sessions that return empty twice → spawn a FRESH session, don't keep resuming; **frozen-e2e flakes are hardened measurement-only — never loosen a budget/non-vacuity or turn median→min (escalate src-side, see #95)**; SECURITY-03 codes/counts only, never the canaries.
 
 ## Where we are (snapshot at park)
 
