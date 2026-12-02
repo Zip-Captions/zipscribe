@@ -13,10 +13,13 @@ import {
   CANARY_BLOCKS,
   CHILD,
   CHILD_REASON,
+  editorBlockCount,
   ensurePrecache,
+  manualSave,
   openAppWithBridges,
   openProjectWithLocalMedia,
   projectRows,
+  saveState,
   TAXI_FINGERPRINT,
   taxiBytesBase64,
   warmShell,
@@ -25,7 +28,7 @@ import { TAXI_ASSET } from '../export/helpers/export-harness'
 
 const INTEGRATED_PORT = 4317 // distinct from update.spec's 4316 (parallel workers)
 
-test.describe('CC-204.8: integrated offline PWA journey (chromium)', () => {
+test.describe('CC-204.8 CC-11.2: integrated offline PWA journey (chromium)', () => {
   test.skip(CHILD, CHILD_REASON)
   test.use({ serviceWorkers: 'allow' })
 
@@ -40,7 +43,7 @@ test.describe('CC-204.8: integrated offline PWA journey (chromium)', () => {
     await server?.close()
   })
 
-  test('CC-204.8: shell → offline work → update prompt → models panel, audit clean end to end', async ({ page, context }) => {
+  test('CC-204.8 CC-11.2: shell → offline work → update prompt → models panel, audit clean end to end', async ({ page, context }) => {
     test.setTimeout(300_000)
     const base = server.url
     const audit = attachSecurityGuards(context, page)
@@ -68,10 +71,27 @@ test.describe('CC-204.8: integrated offline PWA journey (chromium)', () => {
     await expect(page.getByTestId('workbench-shell'), 'shell served by the SW offline').toBeVisible({ timeout: 20_000 })
       await expect(page.getByText('Offline', { exact: true }), 'Offline chip while disconnected').toBeVisible({ timeout: 10_000 })
 
-    await openAppWithBridges(page, base)
+      await openAppWithBridges(page, base)
       await page.getByTestId(`project-open-${id}`).click()
+      // unit-11 (FR-11.2), measurement-only determinism: the open is an ASYNC
+      // IDB read + attach — an edit that lands while the project is still
+      // null is silently dropped by the store (it is not a "slow" save), so
+      // wait for the opened project (loaded blocks) before driving autosave.
+      await expect.poll(() => editorBlockCount(page), { message: 'project open completed (loaded blocks)', timeout: 30_000 }).toBeGreaterThan(0)
       const before = (await projectRows(page)).find((row) => row.id === id)?.updatedAt ?? 0
+      const savedBefore = (await page.evaluate(() => (window as unknown as { __zipPersistenceBridge?: { getSaveState(): { state: string; lastSavedAt: number | null; errorCode: string | null } } }).__zipPersistenceBridge?.getSaveState()))?.lastSavedAt ?? 0
       await page.evaluate(() => (window as unknown as { __zipEditorBridge?: { setProjectName(n: string): void } }).__zipEditorBridge?.setProjectName('integrated-offline-edit'))
+      // Event-driven autosave settle instead of racing the 2 s debounce under
+      // load: the edit must register as pending work, the debounce is then
+      // flushed, and the service's OWN write confirmation gates the row check
+      // (lastSavedAt advances only after the projects-store transaction
+      // settles — 'saved'/lastSavedAt are the app's existing settle signal).
+      await expect.poll(() => saveState(page), { message: 'the edit registers as pending autosave work', timeout: 15_000 }).toMatch(/dirty|saving|saved/)
+      const flushed = await manualSave(page)
+      expect(flushed, 'the autosave flush was not refused by the persistence service').not.toBe('failed')
+      const written = await page.evaluate(() => (window as unknown as { __zipPersistenceBridge?: { getSaveState(): { state: string; lastSavedAt: number | null; errorCode: string | null } } }).__zipPersistenceBridge?.getSaveState())
+      expect(written?.lastSavedAt ?? 0, 'the persistence service confirmed the IDB write landed after the edit').toBeGreaterThan(savedBefore)
+      expect(written?.errorCode, 'no persistence error code on the offline autosave write').toBeNull()
       await expect
         .poll(async () => (await projectRows(page)).find((row) => row.id === id)?.updatedAt ?? 0, { message: 'offline autosave reaches IndexedDB', timeout: 30_000 })
         .toBeGreaterThan(before)
