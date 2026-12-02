@@ -96,4 +96,10 @@ export const CLOSURE_ANCHOR_AUTHORIZED_MODS: readonly string[] = [
   // digest anchors carry the matching base-pinned amendment entries.
   'e2e/editor/playback-sync.spec.ts',
   'e2e/pwa/integrated.spec.ts',
+  // The two digest anchors that carry the matching base-pinned
+  // AUTHORIZED_AMENDMENTS entries above are themselves legitimately modified
+  // by this registration (the amendment machinery lives in-file — same
+  // round-3 pattern as both closure anchors + this helper).
+  'tests/unit/intent/project-integrity-anchor.test.ts',
+  'tests/unit/status/status-truth-anchor.test.ts',
 ]
