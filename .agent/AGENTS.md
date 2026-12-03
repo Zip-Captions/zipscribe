@@ -2,6 +2,8 @@
 
 Permanent instructions for any agent working in this repo (Claude Code via `.claude/CLAUDE.md`, opencode via `opencode.json` → `instructions`, and every pipeline subagent — builder, test-author, adversary, fixer, reviewer). All agent-facing docs live in `.agent/`; AI-DLC workflow state lives in `.ai-dlc/`. Your job is usually one **unit**: make its Completion Criteria true with all quality gates green, then report.
 
+**This project's Baseline target is Baseline 2023.** (Declared per `.agent/AGENTS.md` § Modern Web Guidance, owner-confirmed 2026-12-02; rationale in `settings.yml`: reference hardware Chrome ≥ 130, built-in Translator needs Chrome 138+/Edge 148+, React 19 / Tailwind 4 / Vite 7.) Use it for modern-vs-fallback decisions: native `<dialog>`/`showModal()` (Baseline 2022 — inert page, focus containment, `::backdrop`, native Esc, focus-return) is available and is the **preferred** mechanism over hand-rolled `role="dialog"`/`aria-modal`/focus-trap/`inert`-toggling/`Esc`-handler; the `popover` API (Baseline 2025-01-27) is **not** in-scope → feature-detect and use the documented `@oddbird/popover-polyfill` (feature-gated) or a `<dialog>`-based light-dismiss where popover would otherwise be used. WebKit/Safari is the second-tier test target (`test_e2e: webkit` view/export tier).
+
 ## Session start / resume protocol (read this before anything else)
 
 If the user asks you to **resume / continue the overnight run** (in any wording), or if
