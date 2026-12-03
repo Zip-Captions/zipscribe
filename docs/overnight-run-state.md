@@ -18,7 +18,13 @@ on a develop-based branch), read the identical-content backup
 one-line user prompt like "resume our planned work" must be enough: this file + the
 AGENTS.md § Session start / resume protocol carry everything.
 
-## CURRENT (2026-12-02 ~10:10) — supersedes the park snapshot below
+## CURRENT (2026-12-03 ~01:30) — supersedes the park snapshot below
+
+**Last updated: 2026-12-03 ~01:30 local.** develop tip **5b43688** (#97/unit-116 merged → #62 closed; #92 merged → #67 closed).
+
+**unit-117 (closes #64) COMPLETE on branch `ai-dlc/caption-studio-ui/unit-117-dialog-and-control-a11y`** (HEAD `7afd611`, 5 commits from develop incl. spec `6500985`) — NOT pushed (builder brief: commit-only; orchestrator to push + open PR + monitor CI + squash-merge; #64 closes on merge). All gates green locally (see ledger 2026-12-03 entry: vitest 317/2348, full chromium 296/0, bundle 180.5 KB, verify:unit exit 0, qual re-signed + ACCEPT both ways). Anchor machinery updated via the sanctioned `AUTHORIZED_AMENDMENTS` + `CLOSURE_ANCHOR_AUTHORIZED_MODS` paths (documented, digest-pinned). **NEXT: #66 (keymap, undo-scope [RULING]) then #63 (transcribe labels/defaults), then FINAL roll-up.**
+
+## PRIOR CURRENT (2026-12-02 ~10:10) — superseded
 
 **Last updated: 2026-12-02 ~10:10 local.** develop tip **b33d532**.
 
