@@ -90,7 +90,11 @@ async function focusOnMenuButton(page: Page): Promise<boolean> {
   return page.evaluate(() => document.activeElement !== null && document.activeElement.classList.contains('shell-pwa-menu-button'))
 }
 
-test.describe('CC-117 (L5, #64 replay): native dialogs + exposed control state', () => {
+// Repo e2e convention (junit-trust credit policy, scripts/lib/criteria-credit.ts):
+// a Playwright junit case credits a CC-ID only when the ID LEADS the reporter's
+// `name` — which is the whole describe chain — so every journey gets its own
+// describe leading its criterion (pattern: e2e/intent/styling-and-export.spec.ts).
+test.describe('CC-117.1: the ⋯ button exposes the accessible name "More" (never the glyph) and keeps its menu semantics', () => {
   test.skip(CHILD, CHILD_REASON)
 
   test('CC-117.1: the ⋯ button exposes the accessible name "More" (never the glyph) and keeps its menu semantics', async ({ page }) => {
@@ -109,7 +113,9 @@ test.describe('CC-117 (L5, #64 replay): native dialogs + exposed control state',
     await expect(page.getByRole('menu', { name: 'More' }), 'the registry-routed Escape still dismisses').toHaveCount(0)
     await expect(button).toHaveAttribute('aria-expanded', 'false')
   })
+})
 
+test.describe('CC-117.2: About & licensing opens as a native modal — backdrop blocks, Esc closes, focus returns', () => {
   test('CC-117.2: About & licensing opens as a native modal — backdrop blocks the page, Esc closes, focus returns to the ⋯ opener', async ({ page }) => {
     test.setTimeout(120_000)
     await seedShell(page)
@@ -131,7 +137,9 @@ test.describe('CC-117 (L5, #64 replay): native dialogs + exposed control state',
     await expect(page.getByTestId('about-licensing-panel')).toHaveCount(0)
     expect(await focusOnMenuButton(page), 'close button ALSO returns focus to the opener').toBe(true)
   })
+})
 
+test.describe('CC-117.7 CC-117.2: Offline models is a native modal; per-model buttons have distinct model-naming accessible names', () => {
   test('CC-117.2 CC-117.7: Offline models opens as a native modal; the per-model buttons have distinct model-naming accessible names', async ({ page }) => {
     test.setTimeout(150_000)
     await seedShell(page)
@@ -155,7 +163,9 @@ test.describe('CC-117 (L5, #64 replay): native dialogs + exposed control state',
     await expect(page.getByTestId('offline-cache-panel')).toHaveCount(0)
     expect(await focusOnMenuButton(page), 'focus returned to the ⋯ opener').toBe(true)
   })
+})
 
+test.describe('CC-117.3: the >100 MB model-download confirm is a native alertdialog modal with autofocus inside', () => {
   test('CC-117.3: the >100 MB model-download confirm is a native alertdialog modal with autofocus inside', async ({ page, context }) => {
     test.setTimeout(120_000)
     await context.route(MODEL_HOST, (route) => route.abort()) // never actually download
@@ -200,7 +210,9 @@ test.describe('CC-117 (L5, #64 replay): native dialogs + exposed control state',
     await page.keyboard.press('Escape')
     await expect(panel, 'and the panel (native Esc, second modal) closes too').toHaveCount(0)
   })
+})
 
+test.describe('CC-117.4: the Export dialog is a native modal named via aria-labelledby', () => {
   test('CC-117.4: the Export dialog is a native modal NAMED "Export" (aria-labelledby → its heading)', async ({ page }) => {
     test.setTimeout(120_000)
     await seedShell(page)
@@ -239,7 +251,9 @@ test.describe('CC-117 (L5, #64 replay): native dialogs + exposed control state',
     await page.getByTestId('export-close').click()
     await expect(page.getByTestId('export-dialog')).toHaveCount(0)
   })
+})
 
+test.describe('CC-117.5: the selected transcript row exposes aria-current=true and it MOVES', () => {
   test('CC-117.5: the selected transcript row exposes aria-current="true" and it MOVES with the selection', async ({ page }) => {
     test.setTimeout(120_000)
     await seedShell(page)
@@ -256,7 +270,9 @@ test.describe('CC-117 (L5, #64 replay): native dialogs + exposed control state',
     await expect(rows.nth(1), 'the new row is current').toHaveAttribute('aria-current', 'true')
     await expect(rows.nth(0), 'the old row is NOT current anymore (attribute moves)').not.toHaveAttribute('aria-current', 'true')
   })
+})
 
+test.describe('CC-117.6: the applied Style preset card is aria-pressed=true — and ONLY it', () => {
   test('CC-117.6: the applied Style preset card is aria-pressed=true — and ONLY it', async ({ page }) => {
     test.setTimeout(120_000)
     await seedShell(page)
@@ -275,7 +291,9 @@ test.describe('CC-117 (L5, #64 replay): native dialogs + exposed control state',
     await expect(gallery.getByTestId('preset-broadcast-box')).toHaveAttribute('aria-pressed', 'true')
     await expect(gallery.getByTestId('preset-karaoke'), 'the press MOVES — non-vacuity').toHaveAttribute('aria-pressed', 'false')
   })
+})
 
+test.describe('CC-117.8: axe 0 critical/serious per view + the unit-116 dismissal replay (no regression)', () => {
   for (const surface of ['shell', 'about', 'offline', 'export'] as const) {
     test(`CC-117.8: axe reports 0 critical/serious with the ${surface === 'shell' ? 'shell' : `${surface} dialog`} open`, async ({ page }) => {
       test.setTimeout(180_000)
@@ -299,4 +317,21 @@ test.describe('CC-117 (L5, #64 replay): native dialogs + exposed control state',
       expect(blocking.map((violation) => `${violation.id}: ${violation.description}`), `0 critical/serious with the ${surface} open`).toEqual([])
     })
   }
+
+  test('CC-117.8: the #62 popover/menu dismissal still passes — no unit-116 regression (Esc closes, focus returns to the trigger)', async ({ page }) => {
+    test.setTimeout(120_000)
+    await seedShell(page)
+    const button = menuButton(page)
+    await button.click()
+    await expect(page.getByRole('menu', { name: 'More' })).toBeVisible({ timeout: 10_000 })
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('menu', { name: 'More' }), '#62 regression: Esc dismisses the ⋯ menu').toHaveCount(0)
+    await expect(button).toHaveAttribute('aria-expanded', 'false')
+    await page.getByTestId('transcribe-button').click()
+    await expect(page.getByTestId('transcribe-popover')).toBeVisible({ timeout: 10_000 })
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('transcribe-popover'), '#62 regression: Esc closes the popover').toHaveCount(0)
+    const focused = await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.getAttribute('data-testid') : null))
+    expect(focused, 'focus returned to the popover trigger (unit-116 contract)').toBe('transcribe-button')
+  })
 })
