@@ -46,13 +46,29 @@ const repoRoot = new URL('../../../', import.meta.url)
 /** The frozen registry/overlay/lint surface, digests pinned at unit-111
  *  authoring time (branch clean at the spec commit — these are the bytes the
  *  [RULING] freezes; the merge rows at registry.ts:81-82 are inside the pinned
- *  whole-file digest of registry.ts). */
+ *  whole-file digest of registry.ts).
+ *
+ *  unit-116 EXTENDS (#62, orchestrator [RULING] 2026-11-27 plan § M6 / unit
+ *  spec 2026-12-02): `src/ui/commands/registry.ts` and the design-table
+ *  oracle `tests/unit/commands/helpers/design-table.ts` are AUTHORIZED
+ *  additive extensions of this frozen surface — the `overlay.close` (Escape,
+ *  when: overlay-open) row + the `overlay-open` gate value + the
+ *  registerOverlayOpenReader seam, with EVERY pre-existing frozen binding row
+ *  byte-identical (mechanically proven twice: the CC-116.6 frozen-row digest
+ *  set in src/ui/commands/registry.test.ts, and the removed-binding-row
+ *  invariant asserted against the frozen base below). Their digests are
+ *  therefore re-pinned to the post-EXTENDS bytes; the additions-only leg
+ *  allows M on exactly these two paths while re-checking that no binding row
+ *  line was removed and that the EXTENDS (overlay.close / overlay-open) is
+ *  present. All other frozen files stay on the strict additions-only rule. */
+const UNIT_116_EXTENDS_PATHS: ReadonlySet<string> = new Set(['src/ui/commands/registry.ts', 'tests/unit/commands/helpers/design-table.ts'])
+
 const FROZEN: Readonly<Record<string, string>> = {
-  'src/ui/commands/registry.ts': '805d8754985fe65dca9674a5c78d26097341f4162a3705e84d9ddf05ca831ec9',
+  'src/ui/commands/registry.ts': 'f4d15facdc565565665e7715baea4136af9ecf914bde8fef8592603ce97221d7',
   'tests/unit/workbench/command-registry.test.ts': 'c824ad88f421a2f3c9fe4aebe13f5d5b6657987cf414e3140f03a2643e63395f',
   'tests/unit/commands/overlay.test.tsx': '810cf15ea10ad4d893604ee091e59777dab19f9e55d3c829eecaa49dd8bf00af',
   'tests/unit/commands/registry-snapshot.test.ts': '4975f38981546ef51f713a3d04eac8704e23acee85e33cfece224f9e6579bc97',
-  'tests/unit/commands/helpers/design-table.ts': '4e7ae0f80cd45344a38bee5005da477fd540022dcfb5cd5fb9ae11142069c715',
+  'tests/unit/commands/helpers/design-table.ts': 'e456d6a1469f16ffb32ceacac2263612c1b69d0b708588167fd530dcedf4433d',
   'scripts/eslint-keyboard.mjs': '22f198cfed9e61dbe2970491b7790d3f2fb5800a810ce7e6bad02a626a432003',
   'eslint.config.js': 'ab76b7f0fef2ce01be6ce397cd21f84bd89aaf65a6977b122cbde630cdef2919',
 }
@@ -119,7 +135,28 @@ describe('CC-111.5: the frozen registry bindings, overlay suites and keyboard li
       .map((line) => line.trim())
       .filter((line) => line !== '')
       .filter((line) => !(line.startsWith('A\t') || line === ''))
-    expect(offenders, `unit-111 must not modify/delete/rename any frozen registry/overlay/lint file ([RULING]: additive only — registry rows, overlay suites and keyboard lint stay UNCHANGED):\n${offenders.join('\n')}`).toEqual([])
+      .filter((line) => {
+        // unit-116 EXTENDS (#62): the two authorized additive paths may carry
+        // an M entry — their exact bytes are whole-file digest-pinned above,
+        // and the additive-only shape is re-proven below (no binding row
+        // removed, the overlay.close/overlay-open EXTENDS present).
+        const path = line.slice(line.lastIndexOf('\t') + 1)
+        return !(line.startsWith('M\t') && UNIT_116_EXTENDS_PATHS.has(path))
+      })
+    expect(offenders, `unit-111 must not modify/delete/rename any frozen registry/overlay/lint file ([RULING]: additive only — registry rows, overlay suites and keyboard lint stay UNCHANGED; unit-116 authorized the two EXTENDS paths above):\n${offenders.join('\n')}`).toEqual([])
+    // unit-116 EXTENDS shape proof (mechanical, from the same frozen base):
+    // on the two authorized paths NOTHING that looks like a binding row was
+    // removed, and the EXTENDS (overlay.close row + overlay-open gate) was
+    // added. Combined with the whole-file digest pins this freezes the
+    // post-EXTENDS surface byte-for-byte.
+    const extendsDiff = git(['diff', base, 'HEAD', '--', ...UNIT_116_EXTENDS_PATHS])
+    const removedBindingRows = extendsDiff
+      .split('\n')
+      .filter((line) => line.startsWith('-') && !line.startsWith('---'))
+      .filter((line) => /\bid:\s*'[a-z]+\./u.test(line))
+    expect(removedBindingRows, 'no frozen binding row was removed by the unit-116 EXTENDS').toEqual([])
+    expect(extendsDiff, 'the EXTENDS adds the overlay.close row').toMatch(/^\+.*overlay\.close/mu)
+    expect(extendsDiff, 'the EXTENDS adds the overlay-open gate value').toMatch(/^\+.*overlay-open/mu)
     // Positive anchor: the diff machinery is live on this checkout — the same
     // query WITHOUT the frozen pathspec sees this unit's own additions.
     expect(git(['diff', '--name-only', base, 'HEAD']), 'the branch adds unit-111 files (the diff leg is live, not vacuous)').toMatch(/merge-journey|row-merge-affordances|merge-frozen-anchor/u)

@@ -35,6 +35,11 @@
 //   qc.previous-issue               "Ctrl+Shift+'"      (same, frozen Meta+Shift+')  (when: not-editing)
 //   transcript.select-all           'Meta+A' / 'Ctrl+A'                             (when: not-editing)
 //   transcript.deselect             'Escape'                                        (when: not-editing)
+//   overlay.close                   'Escape'                                        (when: overlay-open) —
+//                                     unit-116 EXTENDS (#62, additive): closes the open
+//                                     header overlay (Transcribe popover / ⋯ menu) while
+//                                     the overlay-open gate is open; outranks (does NOT
+//                                     replace) the transcript.deselect row above.
 //   edit.undo                       'Meta+Z' / 'Ctrl+Z'                             (NO gate — always live)
 //   edit.redo                       'Meta+Shift+Z' / 'Ctrl+Shift+Z' / 'Meta+Y' / 'Ctrl+Y'  (NO gate)
 //   view.save-snapshot              'Meta+S' / 'Ctrl+S'                             (NO gate)
@@ -156,6 +161,10 @@ declare module '@ui/commands/context' {
     inTimelineRegion: boolean
     inTranscriptRegion: boolean
     searchOpen: boolean
+    /** unit-116 EXTENDS (#62, additive — existing fields frozen unchanged):
+     *  the `overlay-open` gate input — a header overlay (Transcribe popover /
+     *  ⋯ menu) is open. Pure pass-through to CommandContext.overlayOpen. */
+    overlayOpen: boolean
     hasSelection: boolean
     /** Editor-slice shape — passed through verbatim to the output (null/omitted
      *  or hasSelection=false ⇒ output selection is null). */
@@ -166,6 +175,8 @@ declare module '@ui/commands/context' {
     focus: CommandFocus
     selection: CommandSelection | null
     searchOpen: boolean
+    /** unit-116 EXTENDS (#62, additive): carried through from ContextInput. */
+    overlayOpen: boolean
   }
 
   export function resolveContext(input: ContextInput): CommandContext

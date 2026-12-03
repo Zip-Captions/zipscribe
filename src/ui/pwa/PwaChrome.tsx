@@ -6,7 +6,7 @@
 // HERE so the frozen Workbench renders byte-identically when the slot is
 // absent.
 
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { ModelCache } from '../../engine/model/cache'
 import type { PersistenceDeps, PersistenceService } from '../../state/services/persistence'
@@ -28,14 +28,50 @@ export interface PwaChromeProps {
    *  suggestion ("Make available offline") can open the same panel. */
   panelOpen: boolean
   onPanelOpen: (open: boolean) => void
+  /** unit-116 (FR-116.3/.4, #62): single-overlay coordination — when
+   *  `menuOpen` is provided the menu is controlled by the Workbench (opening
+   *  the Transcribe popover closes it); `onMenuOpenChange` reports every menu
+   *  toggle upward (opening the menu closes the popover). Absent both,
+   *  PwaChrome owns the menu state exactly as before (frozen mounts
+   *  byte-identical). */
+  menuOpen?: boolean
+  onMenuOpenChange?: (open: boolean) => void
 }
 
-export function PwaChrome({ jobs, persistence, modelCache, persistenceDeps, panelOpen, onPanelOpen }: PwaChromeProps): ReactNode {
+export function PwaChrome({ jobs, persistence, modelCache, persistenceDeps, panelOpen, onPanelOpen, menuOpen: menuOpenProp, onMenuOpenChange }: PwaChromeProps): ReactNode {
   const status = useOnlineStatus(jobs)
   const update = useSwUpdate(persistence)
   const install = useInstallPrompt()
-  const [menuOpen, setMenuOpen] = useState(false)
+  const [internalMenuOpen, setInternalMenuOpen] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
+  const menuOpen = menuOpenProp ?? internalMenuOpen
+  const menuButtonRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  const setMenuOpen = useCallback(
+    (open: boolean): void => {
+      if (menuOpenProp === undefined) setInternalMenuOpen(open)
+      onMenuOpenChange?.(open)
+    },
+    [menuOpenProp, onMenuOpenChange],
+  )
+
+  // FR-116.3 (#62): outside POINTERDOWN dismisses the menu (never a keyboard
+  // handler — Escape flows through the command registry, [RULING]). Added on
+  // open, removed on close; focus returns to the ⋯ trigger.
+  useEffect(() => {
+    if (!menuOpen) return
+    const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target as Node | null
+      if (target === null) return
+      if (menuRef.current?.contains(target) === true) return
+      if (menuButtonRef.current?.contains(target) === true) return
+      setMenuOpen(false)
+      menuButtonRef.current?.focus()
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => document.removeEventListener('pointerdown', onPointerDown)
+  }, [menuOpen, setMenuOpen])
 
   const openPanel = (): void => {
     setMenuOpen(false)
@@ -53,11 +89,11 @@ export function PwaChrome({ jobs, persistence, modelCache, persistenceDeps, pane
     <>
       <div className="shell-pwa-chrome">
         <OfflineChip status={status} />
-        <button type="button" className="shell-pwa-menu-button" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>
+        <button ref={menuButtonRef} type="button" className="shell-pwa-menu-button" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
           ⋯
         </button>
         {menuOpen && (
-          <div role="menu" aria-label="More" className="shell-pwa-menu">
+          <div ref={menuRef} role="menu" aria-label="More" className="shell-pwa-menu">
             <button role="menuitem" type="button" data-testid="pwa-menu-offline-models" onClick={openPanel}>
               Offline models
             </button>

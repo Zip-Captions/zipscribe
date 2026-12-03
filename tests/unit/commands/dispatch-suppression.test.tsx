@@ -12,7 +12,7 @@
 import { act, cleanup } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { mountWorkbench } from '../workbench/helpers/mount'
-import { registerCommandHandler, registerSearchOpenReader } from '@ui/commands/registry'
+import { registerCommandHandler, registerOverlayOpenReader, registerSearchOpenReader } from '@ui/commands/registry'
 import { fireChord, fireKey, chordToKeydownEvents } from './helpers/key-event'
 import type { KeyEventInit } from './helpers/key-event'
 
@@ -295,6 +295,13 @@ describe('US-2.3.1: every registry binding fires EXACTLY ONCE per simulated chor
     }
     const { spies, dispose } = armSpies(bindings.map((row) => row.id))
     const offSearch = registerSearchOpenReader(() => true)
+    // unit-116 EXTENDS (#62): the `overlay-open` gate arm, per binding (the
+    // search-open arm above is always-open because no other row competes for
+    // its chords; Escape is shared with the frozen transcript.deselect row,
+    // so the gate opens ONLY for the overlay-open binding — the precedence
+    // itself is frozen-asserted in tests/unit/commands/overlay-dismissal.test.ts).
+    let overlayGate = false
+    const offOverlay = registerOverlayOpenReader(() => overlayGate)
     try {
       for (const binding of bindings) {
         // Context per gate: timeline-focused ⇒ region focused; search-open ⇒
@@ -308,6 +315,7 @@ describe('US-2.3.1: every registry binding fires EXACTLY ONCE per simulated chor
             region.focus()
           })
         }
+        overlayGate = binding.when === 'overlay-open'
         // Zero all counters, then simulate the chord's full key lifecycle.
         const counters = new Map<string, number>()
         for (const id of spies.keys()) counters.set(id, spies.get(id)?.() ?? 0)
@@ -318,6 +326,7 @@ describe('US-2.3.1: every registry binding fires EXACTLY ONCE per simulated chor
         expect(spies.get(binding.id)?.(), `${binding.id} "${binding.keys}" repeat ignored`).toBe((counters.get(binding.id) ?? 0) + 1)
       }
       // Unknown chord: total silence.
+      overlayGate = false
       const before = [...spies.values()].reduce((sum, read) => sum + read(), 0)
       pressChord('F8')
       press({ key: 'F8' })
@@ -326,6 +335,7 @@ describe('US-2.3.1: every registry binding fires EXACTLY ONCE per simulated chor
       expect(after, 'unknown chords hit nothing').toBe(before)
     } finally {
       offSearch()
+      offOverlay()
       dispose()
     }
   })

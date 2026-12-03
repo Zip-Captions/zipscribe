@@ -109,4 +109,26 @@ export const CLOSURE_ANCHOR_AUTHORIZED_MODS: readonly string[] = [
   // round-3 pattern as both closure anchors + this helper).
   'tests/unit/intent/project-integrity-anchor.test.ts',
   'tests/unit/status/status-truth-anchor.test.ts',
+  // unit-116 (orchestrator [RULING] 2026-12-02, unit-116-popover-menu-dismissal
+  // #62): the ADDITIVE registry EXTENDS — the `overlay.close` (Escape, when:
+  // overlay-open) row + `overlay-open` gate + registerOverlayOpenReader —
+  // requires these five committed test-surface files to be EXTENDED, each
+  // additively (no frozen row/field/assertion removed; byte-identity of the
+  // frozen table re-proven by the CC-116.6 digest set in
+  // src/ui/commands/registry.test.ts and by merge-frozen-anchor's own
+  // no-binding-row-removed leg): the two unit-105 contract d.ts sidecars gain
+  // the overlayOpen context field / resolve-context field; the design-table
+  // oracle gains the orchestrator-added design.md "Close topmost overlay"
+  // contract row (registry-snapshot doctrine: new binding = new row first);
+  // the dispatch sweep gains the overlay-open gate arm (mirroring its own
+  // search-open arm); merge-frozen-anchor re-pins the two EXTENDS digests
+  // per the [RULING]; and the shared mount helper gains the optional `pwa`
+  // slot the L2 dismissal suites mount (frozen mounts byte-identical — the
+  // option defaults off).
+  'tests/unit/commands/dispatch-suppression.test.tsx',
+  'tests/unit/commands/helpers/design-table.ts',
+  'tests/unit/commands/unit105-api-contract.d.ts',
+  'tests/unit/commands/unit105-registry-augmentation.d.ts',
+  'tests/unit/transcript/merge-frozen-anchor.test.ts',
+  'tests/unit/workbench/helpers/mount.tsx',
 ]
