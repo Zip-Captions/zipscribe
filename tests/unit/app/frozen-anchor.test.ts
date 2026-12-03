@@ -83,6 +83,26 @@ const FROZEN: Readonly<Record<string, string>> = {
 
 const FROZEN_PATHS = Object.keys(FROZEN)
 
+/**
+ * Orchestrator-authorized re-pin (unit-118 [RULING], #66 — the same
+ * falsifiable base/head-digest doctrine as unit-11/#93 and units 116/117).
+ * The undo-scope ruling (undo = transcript edits only; the caption import is
+ * JOB OUTPUT, `applyWithoutHistory`) deliberately SUPERSEDES the pre-#66
+ * "import = one undo step" assertion in the frozen CC-104.7 flow. The
+ * amendment is SURGICAL (only the import-undo assertions changed — every
+ * report/QC/retime/align/word-timing assertion is byte-preserved) and is
+ * itself falsifiable: `base` stays pinned to the TRUE original frozen blob
+ * (verified against the d1c28a1 base commit below), `head` pins the amended
+ * bytes, and any further edit (a tamper) reddens both the work-tree/HEAD
+ * digest leg AND the base-equality leg. See docs/ops/overnight-plan-2026-11-27.md § M6.
+ */
+const AUTHORIZED_AMENDMENTS: Readonly<Record<string, { readonly base: string; readonly head: string }>> = {
+  'e2e/transcript/import-qc-flow.spec.ts': {
+    base: '3955e7adca4680411c117bf1041523b7e17f883d23a40d8b12b8165e58d3d660',
+    head: 'a9d84214ea00705502b96764ae6fcb2eb022a778dfbb42a5f48d27faa43b9b26',
+  },
+}
+
 function git(args: string[]): string {
   return execFileSync('git', args, { cwd: fileURLToPath(repoRoot), encoding: 'utf8' }).trim()
 }
@@ -90,6 +110,11 @@ function git(args: string[]): string {
 /** Untrimmed `git show` — the committed blob must be hashed byte-exact. */
 function gitBlob(rel: string): string {
   return execFileSync('git', ['show', `HEAD:${rel}`], { cwd: fileURLToPath(repoRoot), encoding: 'utf8' })
+}
+
+/** Untrimmed `git show <rev>:<path>` — for the amendment base-equality leg. */
+function gitBlobAt(rev: string, rel: string): string {
+  return execFileSync('git', ['show', `${rev}:${rel}`], { cwd: fileURLToPath(repoRoot), encoding: 'utf8' })
 }
 
 function sha256Of(bytes: string | Buffer): string {
@@ -114,11 +139,22 @@ describe('CC-112.7: the engine captions surface and the intake contract are byte
         }),
     )
     for (const [rel, pinned] of Object.entries(FROZEN)) {
-      expect(sha256Of(readWorkTree(rel)), `${rel} in the WORK TREE is byte-identical to the authored digest (the tests execute the work tree)`).toBe(pinned)
+      const amendment = AUTHORIZED_AMENDMENTS[rel]
+      // The amendment (if any) keeps the authored base digest — it can never
+      // re-point the pin away from the true original.
+      expect(amendment?.base ?? pinned, `${rel}: an amendment entry keeps the authored base digest`).toBe(pinned)
+      const expected = amendment?.head ?? pinned
+      expect(sha256Of(readWorkTree(rel)), `${rel} in the WORK TREE is byte-identical to the ${amendment === undefined ? 'authored' : 'AUTHORIZED-AMENDED'} digest (the tests execute the work tree)`).toBe(expected)
       const committed = lsTree.get(rel)
       expect(committed, `${rel} is committed at HEAD`).toBeTruthy()
       expect(git(['hash-object', '--', rel]), `${rel} in the work tree matches its committed blob`).toBe(committed)
-      expect(sha256Of(gitBlob(rel)), `${rel} as COMMITTED at HEAD is byte-identical to the authored digest (the model reads HEAD)`).toBe(pinned)
+      expect(sha256Of(gitBlob(rel)), `${rel} as COMMITTED at HEAD is byte-identical to the ${amendment === undefined ? 'authored' : 'AUTHORIZED-AMENDED'} digest (the model reads HEAD)`).toBe(expected)
+      if (amendment !== undefined) {
+        // Falsifiability: at the frozen base the file is byte-identical to the
+        // TRUE original digest — only the authorized amendment distinguishes
+        // HEAD (any further edit reddens the digest legs above).
+        expect(sha256Of(gitBlobAt(FROZEN_BASE, rel)), `${rel} as committed at the ${FROZEN_BASE.slice(0, 7)} base is byte-identical to the AUTHORED digest — only the authorized amendment distinguishes HEAD`).toBe(amendment.base)
+      }
     }
   })
 
@@ -154,8 +190,19 @@ describe('CC-112.7: the engine captions surface and the intake contract are byte
       .split('\n')
       .map((line) => line.trim())
       .filter((line) => line !== '')
-      .filter((line) => !line.startsWith('A\t'))
-    expect(offenders, `unit-112 must not modify/delete/rename any frozen file (RULING: engine parser + intake contract + the pinned dialog/DnD/golden legs stay byte-identical):\n${offenders.join('\n')}`).toEqual([])
+      .filter((line) => {
+        if (line.startsWith('A\t')) return false
+        const tab = line.indexOf('\t')
+        const status = tab < 0 ? line : line.slice(0, tab)
+        const path = tab < 0 ? '' : (line.slice(tab + 1).split('\t')[0] ?? '')
+        // The ONLY tolerated non-addition: an AUTHORIZED_AMENDMENTS M entry
+        // whose HEAD blob is digest-pinned above (base == the true original,
+        // so a tamper beyond the authorized change still reddens). Any other
+        // M/D/R/C — or an amended path touched beyond its pinned head bytes —
+        // reddens.
+        return !(status.startsWith('M') && AUTHORIZED_AMENDMENTS[path] !== undefined)
+      })
+    expect(offenders, `unit-112 must not modify/delete/rename any frozen file (RULING: engine parser + intake contract + the pinned dialog/DnD/golden legs stay byte-identical; sole exception: the unit-118 [RULING] digest-pinned import-undo re-pin):\n${offenders.join('\n')}`).toEqual([])
     // Positive anchor: the diff machinery is live on this checkout — the same
     // query WITHOUT the frozen pathspec sees this unit's own additions.
     expect(git(['diff', '--name-only', FROZEN_BASE, 'HEAD']), 'the branch adds unit-112 files (the diff leg is live, not vacuous)').toMatch(/unit-112|unit112|caption-import-click|composition-importer|frozen-anchor|caption-import-language|media-caption-add|languages-section-truth/u)
