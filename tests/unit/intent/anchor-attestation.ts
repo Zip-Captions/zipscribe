@@ -131,4 +131,26 @@ export const CLOSURE_ANCHOR_AUTHORIZED_MODS: readonly string[] = [
   'tests/unit/commands/unit105-registry-augmentation.d.ts',
   'tests/unit/transcript/merge-frozen-anchor.test.ts',
   'tests/unit/workbench/helpers/mount.tsx',
+  // unit-117 (spec [RULING] Baseline-2023 native `<dialog>`, closes #64): the
+  // migrated overlays (About / Offline models + download confirm / Export)
+  // became native modals and the ⋯ button exposes the accessible name "More"
+  // (CC-117.1). These committed surfaces carry the mechanically-forced
+  // adaptations — every one additive or selector-string-only: the six e2e
+  // specs' `getByRole('button', { name: '⋯' })` selectors renamed to
+  // { name: 'More' } (no assertion added, removed or weakened);
+  // stale-chunk-self-heal gains the pre-confirm Esc step the native modal's
+  // top-layer occlusion now requires (prompt-survival assertion added, none
+  // removed); and vitest.config.ts registers the jsdom showModal/close/inert
+  // shim (src/test-support/dialog-polyfill.ts) — jsdom 30.1.3 implements
+  // neither dialog methods nor inert, so the L2 a11y suite would otherwise
+  // mock away the unit under test. The three e2e/pwa specs' new bytes are
+  // additionally digest-pinned by status-truth-anchor's AUTHORIZED_AMENDMENTS.
+  'e2e/offline/offline-model-availability.spec.ts',
+  'e2e/pwa/adversarial-persist-confirm.spec.ts',
+  'e2e/pwa/integrated.spec.ts',
+  'e2e/pwa/models-panel.spec.ts',
+  'e2e/status/overlay-dismissal.spec.ts',
+  'e2e/status/popover-truth.spec.ts',
+  'e2e/status/stale-chunk-self-heal.spec.ts',
+  'vitest.config.ts',
 ]

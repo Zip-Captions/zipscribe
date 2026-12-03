@@ -72,11 +72,29 @@ const FROZEN: Readonly<Record<string, string>> = {
  *  IDB-row persistence assertion (updatedAt advance, 30 s ceiling) is
  *  byte-preserved. The ORIGINAL base bytes stay pinned (base) and the
  *  amended bytes are pinned (head) — falsifiable, everything else stays
- *  byte-strict (docs/spikes/2026-12-02-frozen-e2e-flake-determinism-2.md). */
+ *  byte-strict (docs/spikes/2026-12-02-frozen-e2e-flake-determinism-2.md).
+ *
+ *  unit-117 [RULING] additions (unit-117 spec, closes #64 — Baseline-2023
+ *  native-`<dialog>` doctrine): the ⋯ menu button now exposes the accessible
+ *  name "More" (unit-117 CC-117.1 criterion; the glyph stays as the visible
+ *  text). The e2e/pwa legs that selected the opener by `getByRole('button',
+ *  { name: '⋯' })` mechanically required the selector rename — assertion-for-
+ *  assertion byte-preserved otherwise (only the name string of that selector
+ *  differs; the same round of edits also updated the two sibling e2e/pwa
+ *  specs' identical `⋯` selector). Amendment `base` digests stay the AUTHORED
+ *  pins (falsifiable), `head` pins the renamed bytes. */
 const AUTHORIZED_AMENDMENTS: Readonly<Record<string, { readonly base: string; readonly head: string }>> = {
   'e2e/pwa/integrated.spec.ts': {
     base: '3f816ec4945b00dae27111649ad2e87f7fea8e25c688c5aad2e8310a03f670d3',
-    head: '6633200b479485033513846835d46ee409e55a7a5dbb3940258535e8dd7d55fd',
+    head: '12e7b1a91da481b8caca5bce5ceb68a9aea334bc6344fd4f2c4b1a6411ca29bf',
+  },
+  'e2e/pwa/adversarial-persist-confirm.spec.ts': {
+    base: '53d749b09a63db539094b1fdcc5f4d04cc0d1f88cab7426603ec8d3fdbbc7c61',
+    head: '4ccdc5320c163229d0ac539e56ad03be0260e1db9e7e21ddf89767823e260a92',
+  },
+  'e2e/pwa/models-panel.spec.ts': {
+    base: 'fdcc4123aa99269021c6b6b35716aaa1f2d2927893fd30153d0f85a5a627427c',
+    head: '3909ab8596dbf1952d6a4af8ced758eb0dacab8efc1719279f09978b1b50f5f1',
   },
 }
 
