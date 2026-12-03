@@ -13,6 +13,7 @@ import type { EditorApp } from '../history'
 import { createImportScopeService } from './import-scope'
 import type { ImportScopeService } from './import-scope'
 import type { RafDriver } from './playback/arbitrator'
+import type { CaptionImportResult } from './intake'
 import type { CaptionBlock, MediaAsset, Project, Speaker } from '../../engine/model'
 
 const rafs: RafDriver = { request: () => 0, cancel: () => undefined, frame: () => undefined }
@@ -49,6 +50,10 @@ const SPEAKERS: Speaker[] = [{ id: 'SPK_1', label: 'Speaker 1', color: '#4c8dff'
 
 function importedBlock(id: string, start: number, text: string): CaptionBlock {
   return { id, start, end: start + 0.9, text, words: [{ text, start, end: start + 0.9, timing: 'estimated' }], speakerId: 'SPK_1' }
+}
+
+function intakeResult(blocks: CaptionBlock[]): CaptionImportResult {
+  return { report: { format: 'srt', encoding: 'utf-8', cues: blocks.length, blocks: blocks.length, detectedLanguage: null, adjustments: [] }, blocks }
 }
 
 function seedProject(blocks: CaptionBlock[], asset: MediaAsset = SEED_ASSET): Project {
@@ -182,6 +187,27 @@ describe('CC-118.4: media intake and user caption import are NOT undo steps', ()
     h.app.history.undo()
     expect(h.blockIds(), 'and undo reverts it (the COMMAND stays undoable — only the UI call sites moved)').toEqual([])
   })
+
+  test('CC-118.4: the FR-113.3 blank-row fill (New project → drop) lands media+captions with NO step, and mirrors onto the pre-fill snapshot so ⌘Z keeps them', () => {
+    const h = harness([importedBlock('blk-a', 0, 'alpha')])
+    edit(h, 'blk-a', 'alpha edited') // ONE genuine step first → a recorded snapshot for the fill to mirror
+    const before = h.app.history.undoCount()
+    expect(before, 'the edit made exactly one step').toBe(1)
+    // FR-113.3: the fill rides the SAME row id, so the fold mirrors onto the
+    // pre-fill snapshot (project.id match in foldIntoHistory) too.
+    h.scope.applyBlankFill('proj_118', 'Filled', ASSET, intakeResult([importedBlock('fill-1', 0, 'filled one')]))
+    expect(h.app.history.undoCount(), 'the blank fill records NO history step (applyWithoutHistory)').toBe(before)
+    const project = h.project()
+    expect(project?.name, 'the fill set the row name').toBe('Filled')
+    expect(project?.asset.name, 'the fill landed the media').toBe(ASSET.name)
+    expect(h.blockIds(), 'the fill landed its caption row').toEqual(['fill-1'])
+    expect(h.scope.hasImportedCaptions(), 'the fill’s rows are tracked for removal').toBe(true)
+    h.app.history.undo()
+    const reverted = h.project()
+    expect(reverted?.blocks[0]?.text, '⌘Z reverts the genuine pre-fill edit').toBe('alpha')
+    expect(h.blockIds(), 'the filled caption row SURVIVES the undo (mirrored onto the snapshot)').toContain('fill-1')
+    expect(reverted?.asset.name, 'and so does the media (mirrored)').toBe(ASSET.name)
+  })
 })
 
 describe('CC-118.3: explicit Remove media / Remove imported captions actions', () => {
@@ -301,6 +327,33 @@ describe('CC-118.3: explicit Remove media / Remove imported captions actions', (
     h.scope.removeImportedCaptions()
     const track = h.project()?.translations.find((t) => t.language === 'fr')
     expect(track?.entries['imp-1'], 'the entry of the removed row is gone (invariant 10)').toBeUndefined()
+  })
+
+  test('CC-118.3: two imports into the SAME project ACCUMULATE their ids — Remove clears exactly the union', () => {
+    const h = harness([importedBlock('seed-1', 0, 'seed row')])
+    expect(h.scope.applyCaptionsImport({ blocks: [importedBlock('imp-1', 5, 'i one')], replace: false })).toBeNull()
+    expect(h.scope.applyCaptionsImport({ blocks: [importedBlock('imp-2', 9, 'i two')], replace: false })).toBeNull()
+    expect(h.blockIds(), 'both imports landed').toEqual(['seed-1', 'imp-1', 'imp-2'])
+    expect(h.scope.hasImportedCaptions(), 'the accumulated import is tracked').toBe(true)
+    h.scope.removeImportedCaptions()
+    expect(h.blockIds(), 'the union of BOTH imports is cleared; the non-imported seed row survives').toEqual(['seed-1'])
+    expect(h.scope.hasImportedCaptions(), 'the merged record is consumed').toBe(false)
+  })
+
+  test('CC-118.3: a stale import record from a DIFFERENT project is ignored and cleared — it never removes the current project’s rows', () => {
+    const h = harness([importedBlock('blk-a', 0, 'alpha')])
+    // Record an import against proj_118…
+    expect(h.scope.applyCaptionsImport({ blocks: [importedBlock('imp-1', 5, 'stale')], replace: false })).toBeNull()
+    // …then move the working project to a DIFFERENT id. applyBlankFill with NO
+    // captions does not record, so `imported` still points at the OLD project.
+    h.scope.applyBlankFill('proj_other', 'Other', ASSET, undefined)
+    // A row that belongs to the CURRENT (different) project.
+    expect(h.app.dispatch('captions-import', { blocks: [importedBlock('keep-2', 0, 'keep me')], speakers: SPEAKERS, replace: true })).toBeNull()
+    expect(h.project()?.id, 'working project switched to a different id').toBe('proj_other')
+    expect(h.blockIds(), 'the current project holds its own row').toEqual(['keep-2'])
+    h.scope.removeImportedCaptions()
+    expect(h.blockIds(), 'the current project’s rows are untouched (the record is for another project)').toEqual(['keep-2'])
+    expect(h.scope.hasImportedCaptions(), 'the stale record is cleared').toBe(false)
   })
 })
 
