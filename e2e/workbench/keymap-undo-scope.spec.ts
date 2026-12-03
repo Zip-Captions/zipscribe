@@ -85,17 +85,18 @@ test.describe('unit-118 (issue #66): keymap deviations + undo scope', () => {
       )
       .toBe(true)
 
-    await page.evaluate(() => {
-      const row = document.querySelector('[data-testid="transcript-row"]')
-      if (row === null) throw new Error('no rows')
-      let node: HTMLElement | null = row.parentElement
-      while (node !== null && !(node.scrollHeight > node.clientHeight && /(auto|scroll)/u.test(getComputedStyle(node).overflowY))) node = node.parentElement
-      if (node === null) throw new Error('no scrollable transcript ancestor')
-      node.scrollTop = node.scrollHeight
-    })
+    // Converge the scroll: the dynamic virtualizer grows `scrollHeight` as it
+    // mounts rows, so a ONE-SHOT `scrollTop = scrollHeight` (the old code) is
+    // overtaken under CPU contention and blk_p11 never mounts. Re-drive the
+    // scroll to the CURRENT bottom on EVERY poll tick until the last row of the
+    // full list is mounted AND selected. Final predicate unchanged.
     await expect
       .poll(() =>
         page.evaluate(() => {
+          const first = document.querySelector('[data-testid="transcript-row"]')
+          let node: HTMLElement | null = first !== null ? first.parentElement : null
+          while (node !== null && !(node.scrollHeight > node.clientHeight && /(auto|scroll)/u.test(getComputedStyle(node).overflowY))) node = node.parentElement
+          if (node !== null) node.scrollTop = node.scrollHeight
           const lastSelected = document.querySelector('[data-testid="transcript-row"][data-block-id="blk_p11"]')?.classList.contains('ts-row-selected') ?? false
           const rows = Array.from(document.querySelectorAll('[data-testid="transcript-row"]'))
           const selected = rows.filter((row) => row.classList.contains('ts-row-selected')).length
@@ -244,6 +245,14 @@ test.describe('unit-118 (issue #66): keymap deviations + undo scope', () => {
     await expect(page.getByTestId('transcribe-popover')).toBeVisible({ timeout: 5_000 })
     await page.mouse.click(4, 4)
     await expect(page.getByTestId('transcribe-popover')).toBeHidden({ timeout: 5_000 })
+
+    // unit-116 ⋯-MENU literal half: the ⋯ (accessible name "More") role=menu
+    // opens and the registry-routed Escape dismisses it (unit-116 e2e/status
+    // covers the behaviour; this is the criterion's literal "menu" leg).
+    await page.getByRole('button', { name: 'More' }).click()
+    await expect(page.getByRole('menu', { name: 'More' }), 'the ⋯ menu opens').toBeVisible({ timeout: 10_000 })
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('menu', { name: 'More' }), 'Escape dismisses the ⋯ menu').toHaveCount(0)
   })
 })
 

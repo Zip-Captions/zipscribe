@@ -208,6 +208,36 @@ describe('CC-118.4: media intake and user caption import are NOT undo steps', ()
     expect(h.blockIds(), 'the filled caption row SURVIVES the undo (mirrored onto the snapshot)').toContain('fill-1')
     expect(reverted?.asset.name, 'and so does the media (mirrored)').toBe(ASSET.name)
   })
+
+  test('CC-118.4 (#66 m1): an append-import that overlaps a block a LATER undoable-delete will resurrect is NOT folded into that pre-delete snapshot (⌘Z never yields an overlapping track)', () => {
+    // Seed A[0..0.9] and B[10..10.9].
+    const h = harness([importedBlock('blk-A', 0, 'a'), importedBlock('blk-B', 10, 'b')])
+    // Undoable-delete B → records S_pre (which STILL holds B) into the past.
+    h.now.value += 2_000
+    expect(h.app.dispatch('block-delete', { blockId: 'blk-B' }), 'the undoable delete is accepted').toBeNull()
+    const steps = h.app.history.undoCount()
+    expect(steps, 'the delete recorded one undo step').toBeGreaterThanOrEqual(1)
+    // Append-import C[10.5..11.4], overlapping where B was. The reducer accepts
+    // it against the CURRENT track (B is gone) and adds it to the live draft.
+    const reject = h.scope.applyCaptionsImport({ blocks: [importedBlock('blk-C', 10.5, 'c')], replace: false })
+    expect(reject, 'the append is valid against the current (B-less) track').toBeNull()
+    expect(h.blockIds(), 'the live draft carries the appended import').toEqual(['blk-A', 'blk-C'])
+    expect(h.app.history.undoCount(), 'the import added no step').toBe(steps)
+    // ⌘Z restores S_pre (still holding B). PRE-m1 the fold had forced C into
+    // S_pre too → B AND C overlapping (domain invariant 1 violated). The
+    // per-snapshot reducer guard must SKIP C there (it overlaps B).
+    h.app.history.undo()
+    const restored = (h.project()?.blocks ?? []).map((b) => b.id)
+    expect(restored, 'the restored pre-delete snapshot keeps B and never gains the overlapping import C').toEqual(['blk-A', 'blk-B'])
+    const blocks = h.project()?.blocks ?? []
+    for (let i = 0; i < blocks.length; i += 1)
+      for (let j = i + 1; j < blocks.length; j += 1) {
+        const a = blocks[i]
+        const b = blocks[j]
+        if (a === undefined || b === undefined) continue
+        expect(a.start < b.end && b.start < a.end, `restored S_pre: ${a.id} and ${b.id} do not overlap (invariant 1)`).toBe(false)
+      }
+  })
 })
 
 describe('CC-118.3: explicit Remove media / Remove imported captions actions', () => {

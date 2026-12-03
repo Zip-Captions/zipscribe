@@ -25,6 +25,7 @@ import type { MediaAsset, Project } from '../../engine/model'
 import { REAL_TRANSLATION_RULES } from '../../engine/translate/track'
 import { buildProjectFromAsset } from '../project'
 import type { CaptionsImportPayload, CommandReject } from '../commands'
+import { findExistingOverlap } from '../commands/validators'
 import type { EditorApp } from '../history'
 import type { CaptionImportResult } from './intake'
 import { createBlankAsset, isBlankMediaAsset } from './persistence'
@@ -121,10 +122,25 @@ export function createImportScopeService(app: EditorApp, deps: { now?: () => num
           const extraSpeakers = (payload.speakers ?? []).map((speaker) => ({ ...speaker }))
           const replace = payload.replace === true
           fold(project.id, (snapshot) => {
-            // Mirror the frozen reducer EXACTLY (replace vs append, speaker
-            // push-if-new, captionOrigin) on every recorded snapshot.
+            // Mirror the frozen reducer on every recorded snapshot.
             const existing = new Set(snapshot.blocks.map((block) => block.id))
-            const additions = importedBlocks.filter((block) => !existing.has(block.id))
+            // m1 (#66 review): the reducer validated an APPEND only against the
+            // CURRENT track (captions-import findExistingOverlap), but a PAST
+            // snapshot may still hold a block a later undoable delete removed —
+            // folding the addition in unconditionally would materialize two
+            // overlapping blocks when ⌘Z restores that snapshot, violating
+            // domain invariant 1. Re-apply the SAME reducer guard PER SNAPSHOT:
+            // skip any addition overlapping a block already present in THIS
+            // snapshot (per-snapshot, not global). `additions` reads the
+            // pre-mutation snapshot.blocks.
+            const additions = replace ? [] : importedBlocks.filter((block) => !existing.has(block.id) && !findExistingOverlap(snapshot.blocks, block))
+            // m2 (#66 review): the replace branch INTENTIONALLY bakes the
+            // replacement into past snapshots — a genuine pre-replace-import
+            // edit therefore leaves a ⌘Z step whose visible track is unchanged
+            // (the counter still decrements). That is the undo-scope [RULING]'s
+            // intent: the pre-import state is deliberately unreachable. It must
+            // NOT be collapsed/dedup'd — dropping that snapshot would change the
+            // recorded step count (CC-118.5) and re-introduce undoable import.
             snapshot.blocks = replace ? structuredClone(importedBlocks) : [...snapshot.blocks, ...structuredClone(additions)].sort((a, b) => a.start - b.start)
             for (const speaker of structuredClone(extraSpeakers)) {
               if (!snapshot.speakers.some((known) => known.id === speaker.id)) snapshot.speakers.push(speaker)
