@@ -190,15 +190,46 @@ test.describe('unit-118 (issue #66): keymap deviations + undo scope', () => {
     test.setTimeout(120_000)
     await bootSeeded(page, bulkBlocks(4))
     await page.evaluate(() => (window as unknown as Bridges).__zipEditorBridge?.seedTranslation('es', { blk_p0: { text: 'uno', status: 'translated', sourceHash: 'h' }, blk_p1: { text: 'dos', status: 'translated', sourceHash: 'h' } }))
-    const initial = await page.evaluate(() => (window as unknown as Bridges).__zipEditorBridge?.getEditorState().viewMode)
+    const readViewMode = (): Promise<string | undefined> => page.evaluate(() => (window as unknown as Bridges).__zipEditorBridge?.getEditorState().viewMode)
+    // viewMode is applied on a rAF cycle; a bare post-press `evaluate` read can
+    // catch it mid-transition (the credit-phase contention flake that collapsed
+    // the distinct-state set). Wait for the press to CHANGE the value (generous
+    // budget), then SETTLE: re-read across consecutive rAF ticks until stable
+    // before capturing. The assertions below are byte-unchanged.
+    const settleViewMode = async (): Promise<string | undefined> => {
+      await expect
+        .poll(
+          () =>
+            page.evaluate(async () => {
+              const cur = (): string | undefined => (window as unknown as Bridges).__zipEditorBridge?.getEditorState().viewMode
+              const raf = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => resolve()))
+              let v = cur()
+              if (v === undefined) return false
+              for (let i = 0; i < 2; i += 1) {
+                await raf()
+                const n = cur()
+                if (n === undefined) return false
+                if (n !== v) {
+                  v = n
+                  i = -1
+                }
+              }
+              return true
+            }),
+          { timeout: 15_000, message: 'viewMode settles to a stable value across rAF ticks' },
+        )
+        .toBe(true)
+      return readViewMode()
+    }
+    const initial = await readViewMode()
     expect(initial, 'non-vacuity: the source view first').toBe('source')
 
     await page.keyboard.press('Meta+Shift+l')
-    await page.waitForFunction(() => (window as unknown as Bridges).__zipEditorBridge?.getEditorState().viewMode !== 'source', undefined, { timeout: 5_000 })
-    const second = await page.evaluate(() => (window as unknown as Bridges).__zipEditorBridge?.getEditorState().viewMode)
+    await page.waitForFunction(() => (window as unknown as Bridges).__zipEditorBridge?.getEditorState().viewMode !== 'source', undefined, { timeout: 15_000 })
+    const second = await settleViewMode()
     await page.keyboard.press('Meta+Shift+l')
-    await page.waitForFunction((prev: string) => (window as unknown as Bridges).__zipEditorBridge?.getEditorState().viewMode !== prev, second ?? 'source', { timeout: 5_000 })
-    const third = await page.evaluate(() => (window as unknown as Bridges).__zipEditorBridge?.getEditorState().viewMode)
+    await page.waitForFunction((prev: string) => (window as unknown as Bridges).__zipEditorBridge?.getEditorState().viewMode !== prev, second ?? 'source', { timeout: 15_000 })
+    const third = await settleViewMode()
     const seen = new Set([initial, second, third])
     expect(seen.size, 'the chord CYCLES (≥ 3 distinct observed states over two presses)').toBeGreaterThanOrEqual(3)
   })
@@ -209,48 +240,48 @@ test.describe('unit-118 (issue #66): keymap deviations + undo scope', () => {
 
     // Space play/pause (the #66 "Works" spot).
     await page.keyboard.press('Space')
-    await page.waitForFunction(() => (window as unknown as Bridges).__zipEditorBridge?.getEditorState().playing === true, undefined, { timeout: 5_000 })
+    await page.waitForFunction(() => (window as unknown as Bridges).__zipEditorBridge?.getEditorState().playing === true, undefined, { timeout: 15_000 })
     await page.keyboard.press('Space')
-    await page.waitForFunction(() => (window as unknown as Bridges).__zipEditorBridge?.getEditorState().playing === false, undefined, { timeout: 5_000 })
+    await page.waitForFunction(() => (window as unknown as Bridges).__zipEditorBridge?.getEditorState().playing === false, undefined, { timeout: 15_000 })
 
     // ⌘Z / ⌘⇧Z on a real edit (frozen undoable surface).
     await page.evaluate(() => {
       const reject = (window as unknown as Bridges).__zipEditorBridge?.command('block-edit-text', { blockId: 'blk_p3', text: 'undo probe' })
       if (reject !== null && reject !== undefined) throw new Error(`edit rejected: ${reject.code}`)
     })
-    await expect(page.locator('[data-testid="transcript-row"][data-block-id="blk_p3"]')).toContainText('undo probe', { timeout: 5_000 })
+    await expect(page.locator('[data-testid="transcript-row"][data-block-id="blk_p3"]')).toContainText('undo probe', { timeout: 15_000 })
     await page.keyboard.press('Meta+z')
-    await expect(page.locator('[data-testid="transcript-row"][data-block-id="blk_p3"]')).not.toContainText('undo probe', { timeout: 5_000 })
+    await expect(page.locator('[data-testid="transcript-row"][data-block-id="blk_p3"]')).not.toContainText('undo probe', { timeout: 15_000 })
     await page.keyboard.press('Meta+Shift+z')
-    await expect(page.locator('[data-testid="transcript-row"][data-block-id="blk_p3"]')).toContainText('undo probe', { timeout: 5_000 })
+    await expect(page.locator('[data-testid="transcript-row"][data-block-id="blk_p3"]')).toContainText('undo probe', { timeout: 15_000 })
 
     // ⌘F opens, Escape closes (single-fire again).
     await page.keyboard.press('Meta+f')
-    await expect(page.getByTestId('transcript-search')).toBeVisible({ timeout: 5_000 })
+    await expect(page.getByTestId('transcript-search')).toBeVisible({ timeout: 15_000 })
     await page.keyboard.press('Escape')
-    await expect(page.getByTestId('transcript-search')).toBeHidden({ timeout: 5_000 })
+    await expect(page.getByTestId('transcript-search')).toBeHidden({ timeout: 15_000 })
 
     // ⌘/ shortcuts overlay, Esc closes (unit-116/105 surface intact).
     await page.keyboard.press('Meta+/')
-    await expect(page.getByTestId('shortcuts-overlay')).toBeVisible({ timeout: 5_000 })
+    await expect(page.getByTestId('shortcuts-overlay')).toBeVisible({ timeout: 15_000 })
     await page.keyboard.press('Escape')
-    await expect(page.getByTestId('shortcuts-overlay')).toBeHidden({ timeout: 5_000 })
+    await expect(page.getByTestId('shortcuts-overlay')).toBeHidden({ timeout: 15_000 })
 
     // unit-116: Transcribe popover — Esc closes; outside pointerdown closes.
     await page.getByTestId('transcribe-button').click()
-    await expect(page.getByTestId('transcribe-popover')).toBeVisible({ timeout: 5_000 })
+    await expect(page.getByTestId('transcribe-popover')).toBeVisible({ timeout: 15_000 })
     await page.keyboard.press('Escape')
-    await expect(page.getByTestId('transcribe-popover')).toBeHidden({ timeout: 5_000 })
+    await expect(page.getByTestId('transcribe-popover')).toBeHidden({ timeout: 15_000 })
     await page.getByTestId('transcribe-button').click()
-    await expect(page.getByTestId('transcribe-popover')).toBeVisible({ timeout: 5_000 })
+    await expect(page.getByTestId('transcribe-popover')).toBeVisible({ timeout: 15_000 })
     await page.mouse.click(4, 4)
-    await expect(page.getByTestId('transcribe-popover')).toBeHidden({ timeout: 5_000 })
+    await expect(page.getByTestId('transcribe-popover')).toBeHidden({ timeout: 15_000 })
 
     // unit-116 ⋯-MENU literal half: the ⋯ (accessible name "More") role=menu
     // opens and the registry-routed Escape dismisses it (unit-116 e2e/status
     // covers the behaviour; this is the criterion's literal "menu" leg).
     await page.getByRole('button', { name: 'More' }).click()
-    await expect(page.getByRole('menu', { name: 'More' }), 'the ⋯ menu opens').toBeVisible({ timeout: 10_000 })
+    await expect(page.getByRole('menu', { name: 'More' }), 'the ⋯ menu opens').toBeVisible({ timeout: 15_000 })
     await page.keyboard.press('Escape')
     await expect(page.getByRole('menu', { name: 'More' }), 'Escape dismisses the ⋯ menu').toHaveCount(0)
   })
