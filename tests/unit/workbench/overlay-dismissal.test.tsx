@@ -218,4 +218,34 @@ describe('CC-116.5: single-overlay discipline — the popover and the ⋯ menu n
     // Invariant after every step: never both.
     expect(popover() !== null && menu() !== null, 'two overlays are never mounted simultaneously').toBe(false)
   })
+
+  test('CC-116.5: KEYBOARD-opened overlays are mutually exclusive too (no pointerdown exists to do the closing)', async () => {
+    await mountWorkbench({ project: {}, cachedModels: [CACHED_MODEL], pwa: true })
+    const user = userEvent.setup()
+
+    // Menu open (mouse), then the popover opened by KEYBOARD-activating its
+    // trigger — no pointer event fires, so ONLY the single-overlay wiring can
+    // close the menu (a mouse-only suite stays green with the wiring removed).
+    await user.click(menuButton())
+    await screen.findByRole('menu', { name: 'More' })
+    expect(menu(), 'precondition: the menu is open').not.toBeNull()
+    ;(screen.getByTestId('transcribe-button') as HTMLButtonElement).focus()
+    await user.keyboard('{Enter}')
+    await screen.findByTestId('transcribe-popover')
+    expect(popover(), 'the keyboard-opened popover mounted').not.toBeNull()
+    expect(menu(), 'the menu closed via the exclusivity wiring — no mouse involved').toBeNull()
+    expect(menuButton().getAttribute('aria-expanded'), 'menu trigger state flipped back').toBe('false')
+
+    // Mirror: popover open (mouse), then KEYBOARD-activate ⋯ → only the menu
+    // mounts. Again nothing but the wiring closes the popover.
+    const transcribeOpen = popover()
+    expect(transcribeOpen, 'precondition: the popover is open').not.toBeNull()
+    menuButton().focus()
+    await user.keyboard('{Enter}')
+    await screen.findByRole('menu', { name: 'More' })
+    expect(menu(), 'the keyboard-opened menu mounted').not.toBeNull()
+    expect(popover(), 'the popover closed via the exclusivity wiring — no mouse involved').toBeNull()
+    expect(menuButton().getAttribute('aria-expanded'), 'menu trigger reports expanded').toBe('true')
+    expect(popover() !== null && menu() !== null, 'never both mounted').toBe(false)
+  })
 })

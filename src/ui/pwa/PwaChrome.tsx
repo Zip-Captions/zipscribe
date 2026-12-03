@@ -115,11 +115,6 @@ export function PwaChrome({ jobs, persistence, modelCache, persistenceDeps, pane
                 Install app — use your browser's Add to Home Screen
               </button>
             )}
-            {install.entry.kind === 'instructions' && (
-              <button role="menuitem" type="button" onClick={() => setMenuOpen(false)}>
-                Install app — use your browser's Add to Home Screen
-              </button>
-            )}
             <button role="menuitem" type="button" data-testid="pwa-menu-about" onClick={openAbout}>
               About &amp; licensing
             </button>

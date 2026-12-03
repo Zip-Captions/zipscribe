@@ -81,6 +81,26 @@ test.describe('CC-116.7 (L5): popover + ⋯ menu dismissal — #62 replay', () =
     await expect(page.getByTestId('transcribe-popover'), '#62 step 5: the tab switch dismisses the popover').toHaveCount(0)
   })
 
+  test('CC-116.7: KEYBOARD-opened overlays stay single-overlay (no pointer event exists to close the other)', async ({ page }) => {
+    test.setTimeout(120_000)
+    assertFixture()
+    await boot(page)
+    await intakeMedia(page)
+
+    // ⋯ menu open (mouse), then the popover opened by KEYBOARD-activating its
+    // trigger: the mouse path is absent, so only the single-overlay wiring can
+    // close the menu — this leg reddens if that wiring is removed (the mouse
+    // legs alone do not, PR #97 reviewer MINOR).
+    await page.getByRole('button', { name: '⋯' }).click()
+    const menu = page.getByRole('menu', { name: 'More' })
+    await expect(menu, 'the menu opened').toBeVisible({ timeout: 10_000 })
+    await page.getByTestId('transcribe-button').focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByTestId('transcribe-popover'), 'the keyboard-opened popover mounted').toBeVisible({ timeout: 10_000 })
+    await expect(menu, 'the exclusivity wiring closed the menu (no pointer event)').toHaveCount(0)
+    await expect(page.getByRole('button', { name: '⋯' })).toHaveAttribute('aria-expanded', 'false')
+  })
+
   test('CC-116.7: opening one overlay closes the other — geometry proves no second-overlay occlusion', async ({ page }) => {
     test.setTimeout(120_000)
     assertFixture()
