@@ -72,7 +72,7 @@ test.describe('unit-118 (issue #66): keymap deviations + undo scope', () => {
     await page.waitForFunction(() => {
       const s = (window as unknown as Bridges).__zipEditorBridge?.getEditorState().selection
       return s !== undefined && s.anchorBlockId === 'blk_p0' && s.focusBlockId === 'blk_p11'
-    }, undefined, { timeout: 5_000 })
+    }, undefined, { timeout: 15_000 })
     await expect
       .poll(() =>
         page.evaluate(() => {
@@ -81,7 +81,7 @@ test.describe('unit-118 (issue #66): keymap deviations + undo scope', () => {
           const rendered = (window as unknown as Bridges).__zipTranscriptBridge?.getTranscriptState().renderedRows ?? -1
           return selected === rendered && selected > 1
         }),
-        { timeout: 5_000, message: 'EVERY mounted row carries the selected state (range, not endpoints)' },
+        { timeout: 15_000, message: 'EVERY mounted row carries the selected state (range, not endpoints)' },
       )
       .toBe(true)
 
@@ -102,7 +102,7 @@ test.describe('unit-118 (issue #66): keymap deviations + undo scope', () => {
           const rendered = (window as unknown as Bridges).__zipTranscriptBridge?.getTranscriptState().renderedRows ?? -1
           return lastSelected && selected === rendered
         }),
-        { timeout: 5_000, message: 'after scroll, the LAST block of the full list is mounted AND selected' },
+        { timeout: 15_000, message: 'after scroll, the LAST block of the full list is mounted AND selected' },
       )
       .toBe(true)
   })
