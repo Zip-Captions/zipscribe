@@ -1421,7 +1421,16 @@ export function Workbench(props: WorkbenchProps): ReactNode {
             design.md; the panel + toast are fixed overlays so the header
             never gains height (frozen transcript layout budgets). */}
         {props.pwa !== undefined && (
-          <PwaChrome jobs={jobs} persistence={props.persistence} modelCache={props.pwa.modelCache} persistenceDeps={props.pwa.persistenceDeps} panelOpen={modelsPanelOpen} onPanelOpen={setModelsPanelOpen} menuOpen={menuOpen} onMenuOpenChange={onMenuOpenChange} />
+          <PwaChrome
+            jobs={jobs}
+            persistence={props.persistence}
+            modelCache={props.pwa.modelCache}
+            persistenceDeps={props.pwa.persistenceDeps}
+            panelOpen={modelsPanelOpen}
+            onPanelOpen={setModelsPanelOpen}
+            menuOpen={menuOpen}
+            onMenuOpenChange={onMenuOpenChange}
+          />
         )}
         <span className="ws-transcribe-wrap" ref={transcribeWrapRef}>
           <button
