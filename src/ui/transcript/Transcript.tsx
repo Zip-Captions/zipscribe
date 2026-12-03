@@ -352,6 +352,25 @@ export function Transcript(props: TranscriptProps): ReactElement {
   // always targets the real next block). Memoized on the blocks REFERENCE.
   const blockIndexById = useMemo(() => new Map(blocks.map((block, index) => [block.id, index] as const)), [blocks])
 
+  // unit-118 (#66, CC-118.1): SELECTION IS A RANGE over the FULL ordered
+  // project.blocks — anchor..focus (inclusive) selects every block between
+  // the endpoints, independent of what the virtualizer mounts (⌘A sets
+  // first/last of the whole list; click keeps anchor === focus ⇒ single).
+  // An endpoint (or the row) missing from the index (deleted while selected)
+  // falls back to id equality — the unit-117 aria-current behaviour.
+  const isRowSelected = (blockId: string): boolean => {
+    if (selection.anchorBlockId === null || selection.focusBlockId === null) return false
+    const anchorIndex = blockIndexById.get(selection.anchorBlockId)
+    const focusIndex = blockIndexById.get(selection.focusBlockId)
+    const ownIndex = blockIndexById.get(blockId)
+    if (anchorIndex === undefined || focusIndex === undefined || ownIndex === undefined) {
+      return blockId === selection.anchorBlockId || blockId === selection.focusBlockId
+    }
+    const low = Math.min(anchorIndex, focusIndex)
+    const high = Math.max(anchorIndex, focusIndex)
+    return ownIndex >= low && ownIndex <= high
+  }
+
   // The "Issues (n)" filter narrows the rows to blocks that HAVE issues
   // (view-only — the data and the derivation are untouched).
   const visible = useMemo(() => {
@@ -1122,7 +1141,7 @@ export function Transcript(props: TranscriptProps): ReactElement {
                 />
               )
             }
-            const selected = selection.anchorBlockId === block.id || selection.focusBlockId === block.id
+            const selected = isRowSelected(block.id)
             const editing = editingBlockId === block.id
             // unit-111 FR-111.2/.3 pinned affordance contract: merge rides the
             // SAME undoable `block-merge` command the keyboard path runs (last

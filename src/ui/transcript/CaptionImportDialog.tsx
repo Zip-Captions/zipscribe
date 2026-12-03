@@ -18,6 +18,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { EditorApp } from '../../state/history'
+import type { CaptionsImportPayload, CommandReject } from '../../state/commands'
 import type { CaptionAnalyzeOutcome, CaptionImportPort } from '../../state/services/caption-import'
 import type { ImportReport } from '../../engine/captions/import'
 import { sourceHash } from '../../engine/translate/track'
@@ -56,9 +57,17 @@ export interface CaptionImportDialogProps {
    * a hunt). Absent on every frozen mount path (unit-104/302 suites).
    */
   onImported?: () => void
+  /**
+   * EXTENDS (unit-118, #66 — optional, additive): the apply seam for the
+   * `captions-import` payload. The Workbench wires the undo-scope service
+   * (FR-118.2: a user import is job output — never an undo step); absent,
+   * the dispatch keeps its frozen undoable behavior for every existing
+   * mount path (unit-104/302 suites assert the command surface itself).
+   */
+  commit?: (payload: CaptionsImportPayload) => CommandReject | null
 }
 
-export function CaptionImportDialog({ file, port, app, onClose, onImported }: CaptionImportDialogProps): ReactNode {
+export function CaptionImportDialog({ file, port, app, onClose, onImported, commit }: CaptionImportDialogProps): ReactNode {
   const [analysis, setAnalysis] = useState<CaptionAnalyzeOutcome | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [prefixMode, setPrefixMode] = useState<'auto' | 'on' | 'off'>('auto')
@@ -171,7 +180,8 @@ export function CaptionImportDialog({ file, port, app, onClose, onImported }: Ca
       }
       return
     }
-    const rejection = app.dispatch('captions-import', { blocks: analysis.blocks, speakers: [...analysis.speakers], replace: true })
+    const payload: CaptionsImportPayload = { blocks: analysis.blocks, speakers: [...analysis.speakers], replace: true }
+    const rejection = commit !== undefined ? commit(payload) : app.dispatch('captions-import', payload)
     if (rejection !== null) {
       setPending(false)
       setRejectCode(rejection.code)
