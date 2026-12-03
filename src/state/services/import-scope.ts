@@ -35,7 +35,7 @@ export interface ImportScopeService {
    * `captions-import` reducer (validation intact — a reject writes nothing),
    * committed under `applyWithoutHistory` — never an undo step.
    */
-  applyCaptionsImport(payload: CaptionsImportPayload): CommandReject | null  /** The media-intake project creation (probe reply) — media-set, no step. */
+  applyCaptionsImport(payload: CaptionsImportPayload): CommandReject | null /** The media-intake project creation (probe reply) — media-set, no step. */
   applyIntakeProject(asset: MediaAsset, captionImport: CaptionImportResult | undefined): void
   /**
    * The FR-113.3 blank-row fill (New project → drop): the SAME project shape
