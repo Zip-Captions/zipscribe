@@ -77,6 +77,17 @@ test.describe('CC-114.4 (L5): stale chunk (one failing lazy chunk) → user-conf
     const survivedDwell = await page.evaluate(() => (globalThis as unknown as Record<string, unknown>).__zipPreConfirm === true)
     expect(survivedDwell, 'the app auto-reloaded shortly after the chunk failure — the reload must be user-confirmed').toBe(true)
 
+    // ── unit-117 (#64): the retry-rendered Export dialog is now a native
+    // modal (<dialog>.showModal()) — the top layer occludes the prompt, so
+    // the real user closes it (native Esc, no component keybinding) before
+    // confirming recovery. Additive step; the prompt must survive it. ──
+    const exportDialog = page.getByTestId('export-dialog')
+    if (await exportDialog.isVisible().catch(() => false)) {
+      await page.keyboard.press('Escape')
+      await expect(exportDialog, 'native Esc closes the export modal').toHaveCount(0)
+      await expect(prompt, 'closing the export modal left the self-heal prompt in place').toBeVisible()
+    }
+
     // ── Confirm: the prompt's reload action performs the recovery ──
     await prompt.getByRole('button', { name: /reload/iu }).first().click()
     await page.waitForFunction(() => (globalThis as unknown as Record<string, unknown>).__zipPreConfirm === undefined, undefined, { timeout: 30_000 })

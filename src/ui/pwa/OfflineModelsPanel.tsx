@@ -47,9 +47,16 @@
 // on the explicit button — never on plain page load (register.ts only
 // persists on appinstalled).
 //
+// unit-117 (#64 defects 3/4/7, Baseline-2023 [RULING]): the panel and its
+// download confirm are NATIVE <dialog>s opened with showModal() (inert
+// background, focus containment, ::backdrop, native Esc, focus-return — no
+// hand aria-modal/focus-trap/inert/Esc), the confirm autofocuses its answer,
+// and every per-model action button names its model (unique accessible
+// names, mirroring the per-model progressbar label).
+//
 // SECURITY-03: rows render registry ids/sizes and failure CODES only.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { MODEL_REGISTRY } from '../../engine/model/registry'
 import type { EngineKind } from '../../engine/model/registry'
@@ -131,6 +138,55 @@ async function mirrorSeedable(modelCache: ModelCache): Promise<void> {
     // Seeding is an opportunistic import; absence is the normal production
     // state and is not an error the user should ever see.
   }
+}
+
+/** FR-204.5 / unit-117 (#64 defect 4): the > 100 MB confirm gate — a NATIVE
+ *  `<dialog role="alertdialog">` opened with showModal(), `autofocus` on the
+ *  answer (the browser's initial-focus contract; role=alertdialog is the
+ *  valid ARIA override on <dialog>, alerting the SR without hand
+ *  aria-modal/focus-trap/Esc — MWG dialog guide). The `close` event (Esc,
+ *  or the answered button's dialog.close()) routes to onDismiss, keeping
+ *  the single `pendingConfirm` owner in the panel. */
+function ModelDownloadConfirm({ model, bytes, onAnswer, onDismiss }: { model: string; bytes: number; onAnswer: () => void; onDismiss: () => void }): ReactNode {
+  const dialogRef = useRef<HTMLDialogElement | null>(null)
+  const onDismissRef = useRef(onDismiss)
+  onDismissRef.current = onDismiss
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (dialog === null) return
+    // FR-117.3: the native initial-focus contract — the REAL `autofocus`
+    // attribute on the answer (the safe/cancel-equivalent single action),
+    // set before showModal() so the browser (and the jsdom test shim)
+    // focuses it as the dialog opens.
+    dialog.querySelector('[data-modal-focus]')?.setAttribute('autofocus', '')
+    if (!dialog.open) dialog.showModal()
+    const onCloseEvent = (): void => {
+      onDismissRef.current()
+    }
+    dialog.addEventListener('close', onCloseEvent)
+    return () => {
+      dialog.removeEventListener('close', onCloseEvent)
+    }
+  }, [])
+  return (
+    <dialog ref={dialogRef} data-testid="model-download-confirm" role="alertdialog" aria-label="Model download confirmation" className="ws-confirm">
+      <p className="ws-confirm-copy">
+        {model} is not cached yet — {Math.round(bytes / 1_000_000)} MB downloads on first use.
+      </p>
+      <button
+        type="button"
+        data-testid="model-download-confirm-button"
+        className="ws-button ws-button-primary"
+        data-modal-focus=""
+        onClick={() => {
+          onAnswer()
+          dialogRef.current?.close()
+        }}
+      >
+        Download and continue
+      </button>
+    </dialog>
+  )
 }
 
 export function OfflineModelsPanel({ modelCache, persistenceDeps, onClose }: OfflineModelsPanelProps): ReactNode {
@@ -256,6 +312,31 @@ export function OfflineModelsPanel({ modelCache, persistenceDeps, onClose }: Off
     setPendingConfirm(null)
     onClose()
   }
+  // unit-117 (#64 defect 3, Baseline-2023 native-`<dialog>` [RULING]): the
+  // panel is a real modal — showModal() provides the inert background,
+  // focus containment, ::backdrop, native Esc and focus-return to the
+  // opener; NO hand role=dialog/aria-modal/focus-trap/inert/Esc-handler.
+  // The close button routes through dialog.close() so the `close` event
+  // (which runs the SAME close logic: cancel the manager, drop a pending
+  // confirm, report upward) fires on every close path.
+  const dialogRef = useRef<HTMLDialogElement | null>(null)
+  const closeRef = useRef(close)
+  closeRef.current = close
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (dialog === null) return
+    // FR-117.2: native initial focus on the primary (close) control — the
+    // REAL autofocus attribute set before showModal().
+    dialog.querySelector('[data-modal-focus]')?.setAttribute('autofocus', '')
+    if (!dialog.open) dialog.showModal()
+    const onCloseEvent = (): void => {
+      closeRef.current()
+    }
+    dialog.addEventListener('close', onCloseEvent)
+    return () => {
+      dialog.removeEventListener('close', onCloseEvent)
+    }
+  }, [])
 
   const remove = (id: string): void => {
     run(id, 'remove', () => modelCache.removeCached(id))
@@ -280,10 +361,10 @@ export function OfflineModelsPanel({ modelCache, persistenceDeps, onClose }: Off
   }
 
   return (
-    <div data-testid="offline-cache-panel" role="dialog" aria-label="Offline models" className="ws-offline-panel">
+    <dialog ref={dialogRef} data-testid="offline-cache-panel" aria-label="Offline models" className="ws-offline-panel">
       <div className="ws-offline-panel-head">
         <h2 className="ws-offline-panel-title">Offline models</h2>
-        <button type="button" data-testid="offline-models-close" className="ws-button" onClick={close}>
+        <button type="button" data-testid="offline-models-close" className="ws-button" data-modal-focus="" onClick={() => dialogRef.current?.close()}>
           Close
         </button>
       </div>
@@ -324,12 +405,18 @@ export function OfflineModelsPanel({ modelCache, persistenceDeps, onClose }: Off
                     </span>
                   </span>
                 )}
+                {/* unit-117 (#64 defect 7): each action button gets a UNIQUE
+                    accessible name including its model — the same
+                    per-model naming the progressbar already uses
+                    (`${spec.id} download progress`). The visible text stays
+                    the frozen "Make available offline"/"Remove" (the e2e
+                    name queries keep matching via the label prefix). */}
                 {state === 'stored' ? (
-                  <button type="button" className="ws-button" disabled={busyHere && busy !== null && busy.kind === 'remove'} onClick={() => remove(spec.id)}>
+                  <button type="button" className="ws-button" aria-label={`Remove: ${spec.id}`} disabled={busyHere && busy !== null && busy.kind === 'remove'} onClick={() => remove(spec.id)}>
                     Remove
                   </button>
                 ) : (
-                  <button type="button" className="ws-button" disabled={busyHere} onClick={() => ensure(spec.id)}>
+                  <button type="button" className="ws-button" aria-label={`Make available offline: ${spec.id}`} disabled={busyHere} onClick={() => ensure(spec.id)}>
                     {busyHere && busy !== null && busy.kind === 'download' ? 'Downloading…' : 'Make available offline'}
                   </button>
                 )}
@@ -339,22 +426,14 @@ export function OfflineModelsPanel({ modelCache, persistenceDeps, onClose }: Off
         </ul>
       )}
       {pendingConfirm !== null && (
-        <div data-testid="model-download-confirm" role="alertdialog" aria-label="Model download confirmation" className="ws-confirm">
-          <p className="ws-confirm-copy">
-            {pendingConfirm.model} is not cached yet — {Math.round(pendingConfirm.bytes / 1_000_000)} MB downloads on first use.
-          </p>
-          <button
-            type="button"
-            data-testid="model-download-confirm-button"
-            className="ws-button ws-button-primary"
-            onClick={() => {
-              manager.confirmDownload(pendingConfirm.model)
-              setPendingConfirm(null)
-            }}
-          >
-            Download and continue
-          </button>
-        </div>
+        <ModelDownloadConfirm
+          model={pendingConfirm.model}
+          bytes={pendingConfirm.bytes}
+          onAnswer={() => {
+            manager.confirmDownload(pendingConfirm.model)
+          }}
+          onDismiss={() => setPendingConfirm(null)}
+        />
       )}
       <p className="ws-offline-panel-copy">{estimate === null ? 'Storage estimate…' : `Estimated device storage: ${formatBytes(estimate.usage)} of ${formatBytes(estimate.quota)}`}</p>
       <div className="ws-offline-persist-row">
@@ -364,6 +443,6 @@ export function OfflineModelsPanel({ modelCache, persistenceDeps, onClose }: Off
         {persistGranted === true && <span className="ws-offline-persist-result">Storage persistence granted: yes</span>}
         {persistGranted === false && <span className="ws-offline-persist-result">Storage persistence granted: no — the browser may evict cached models</span>}
       </div>
-    </div>
+    </dialog>
   )
 }

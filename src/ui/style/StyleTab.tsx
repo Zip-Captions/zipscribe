@@ -19,6 +19,12 @@ export interface StyleTabProps {
 const ASPECTS: readonly OutputAspect[] = ['source', '16:9', '9:16', '1:1', '4:5']
 const FRAME_PROBE = '#808080' // worst-case mid-grey (design pass §1)
 
+/** unit-117: the preset whose COMPLETE patch the current style equals
+ *  (CaptionStyle is flat primitives — a field-wise equality is total). */
+function isPresetApplied(style: CaptionStyle, preset: (typeof CAPTION_PRESETS)[keyof typeof CAPTION_PRESETS]): boolean {
+  return (Object.entries(preset.patch) as [keyof CaptionStyle, unknown][]).every(([key, value]) => style[key] === value)
+}
+
 function Thumbnail({ preset }: { preset: (typeof CAPTION_PRESETS)[keyof typeof CAPTION_PRESETS] }): ReactNode {
   const ref = useRef<HTMLCanvasElement | null>(null)
   useEffect(() => {
@@ -106,11 +112,25 @@ export function StyleTab({ app }: StyleTabProps): ReactNode {
     row(label, <input id={`style-${key}`} type="checkbox" checked={checked} onChange={(e) => apply(e.target.checked)} aria-label={label} />, key)
   }
 
-  // preset gallery (US-3.1.2) — thumbnails via the shared renderer
+  // preset gallery (US-3.1.2) — thumbnails via the shared renderer.
+  // unit-117 (#64 defect 7): the APPLIED preset exposes aria-pressed="true"
+  // (and only it). One truth source: `style-preset` sets project.style to
+  // the preset's complete patch (state/commands/style.ts), so "applied" is
+  // exactly "the current style equals that patch" — it also un-presses when
+  // a manual patch leaves the preset shape.
+  const activePresetId = PRESET_ORDER.find((id) => isPresetApplied(style, CAPTION_PRESETS[id])) ?? null
   const gallery = (
     <div className="ws-preset-gallery" role="group" aria-label="Preset library">
       {PRESET_ORDER.map((id) => (
-        <button key={id} type="button" className="ws-preset-card" title={CAPTION_PRESETS[id].note} onClick={() => app.dispatch('style-preset', { presetId: id })} data-testid={`preset-${id}`}>
+        <button
+          key={id}
+          type="button"
+          className="ws-preset-card"
+          title={CAPTION_PRESETS[id].note}
+          aria-pressed={activePresetId === id}
+          onClick={() => app.dispatch('style-preset', { presetId: id })}
+          data-testid={`preset-${id}`}
+        >
           <Thumbnail preset={CAPTION_PRESETS[id]} />
           <span>{CAPTION_PRESETS[id].label}</span>
         </button>

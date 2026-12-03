@@ -73,11 +73,19 @@ export function PwaChrome({ jobs, persistence, modelCache, persistenceDeps, pane
     return () => document.removeEventListener('pointerdown', onPointerDown)
   }, [menuOpen, setMenuOpen])
 
+  // unit-117 (#64 defect 1/2): the menu items open NATIVE <dialog> panels
+  // (showModal in their mount effect). Focusing the ⋯ trigger BEFORE the
+  // state flip makes it the modal's invoker, so the BROWSER's native
+  // focus-return lands there on close (the menu item itself unmounts in the
+  // same commit). No focus code runs on the close path — that is the
+  // browser's job (MWG dialog guide).
   const openPanel = (): void => {
+    menuButtonRef.current?.focus()
     setMenuOpen(false)
     onPanelOpen(true)
   }
   const openAbout = (): void => {
+    menuButtonRef.current?.focus()
     setMenuOpen(false)
     setAboutOpen(true)
   }
@@ -89,7 +97,11 @@ export function PwaChrome({ jobs, persistence, modelCache, persistenceDeps, pane
     <>
       <div className="shell-pwa-chrome">
         <OfflineChip status={status} />
-        <button ref={menuButtonRef} type="button" className="shell-pwa-menu-button" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
+        {/* unit-117 (#64 defect 1): the glyph alone was the accessible name
+            ("⋯" read as… nothing useful). aria-label names the trigger
+            "More"; haspopup/expanded and the open/close logic are unchanged
+            (unit-116 dismissal contract intact). */}
+        <button ref={menuButtonRef} type="button" className="shell-pwa-menu-button" aria-label="More" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
           ⋯
         </button>
         {menuOpen && (

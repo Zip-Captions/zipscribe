@@ -3,7 +3,7 @@
 // caller at open (immutable; US-3.2.3 shows its snapshotVersion in the
 // progress UI). SECURITY-03: no transcript text rendered beyond the dialog's
 // own purpose — the dialog never logs.
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ProjectSnapshot } from '../../engine/model'
 import type { Capabilities } from '../../engine/model/capability'
 import type { ExportSettings } from '../../engine/protocol'
@@ -40,12 +40,35 @@ export function ExportDialog(props: ExportDialogProps): React.JSX.Element | null
   const [height, setHeight] = useState<number>(heights[0] ?? 1080)
   const [fps, setFps] = useState<number>(fpsOptions[fpsOptions.length - 1] ?? 24)
 
+  // unit-117 (#64 defect 5, Baseline-2023 native-`<dialog>` [RULING]): a
+  // real modal — showModal() provides the inert background, focus
+  // containment, ::backdrop, native Esc and focus-return; the accessible
+  // name comes from aria-labelledby → the "Export" heading (pre-#64 it had
+  // none). The close button routes through dialog.close() so the native
+  // `close` event — the same path Esc takes — runs the caller's onClose
+  // exactly once per close.
+  const dialogRef = useRef<HTMLDialogElement | null>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (dialog === null) return
+    if (!dialog.open) dialog.showModal()
+    const onCloseEvent = (): void => {
+      onCloseRef.current()
+    }
+    dialog.addEventListener('close', onCloseEvent)
+    return () => {
+      dialog.removeEventListener('close', onCloseEvent)
+    }
+  }, [])
+
   return (
-    <div className="zip-export-backdrop" role="dialog" aria-modal="true" data-testid="export-dialog">
+    <dialog ref={dialogRef} className="zip-export-dialog" aria-labelledby="zip-export-title" data-testid="export-dialog">
       <div className="zip-export-card">
         <header className="zip-export-head">
-          <h2>Export</h2>
-          <button type="button" className="zip-export-close" data-testid="export-close" onClick={onClose} aria-label="Close">
+          <h2 id="zip-export-title">Export</h2>
+          <button type="button" className="zip-export-close" data-testid="export-close" onClick={() => dialogRef.current?.close()} aria-label="Close">
             ×
           </button>
         </header>
@@ -209,6 +232,6 @@ export function ExportDialog(props: ExportDialogProps): React.JSX.Element | null
           snapshot v{String(snapshot.snapshotVersion)}
         </footer>
       </div>
-    </div>
+    </dialog>
   )
 }

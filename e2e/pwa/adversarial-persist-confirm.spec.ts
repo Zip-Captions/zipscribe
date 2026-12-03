@@ -101,7 +101,7 @@ test.describe('FR-204.5 / US-204.3 (adversary): persist triggers + the > 100 MB 
     await context.addInitScript(installPersistSpy)
     attachSecurityGuards(context, page)
     await warmShell(page, PREVIEW_BASE, '/')
-    await page.getByRole('button', { name: '⋯' }).click()
+    await page.getByRole('button', { name: 'More' }).click()
     await page.getByRole('menuitem', { name: /offline models/iu }).click()
     const row = page.getByTestId(`offline-model-row-${WHISPER_BASE_ID}`)
     await expect(row, 'the panel lists the registry model (211 MB)').toBeVisible({ timeout: 60_000 })

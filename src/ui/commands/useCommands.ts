@@ -97,6 +97,14 @@ export function useCommands(settings: SettingsStore): void {
 
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || event.repeat) return
+      // unit-117 (#64, Baseline-2023 native-`<dialog>` [RULING]): a modal
+      // <dialog> owns Escape natively — and per the HTML spec its `cancel`
+      // event is SUPPRESSED when the Escape keydown is preventDefault-ed.
+      // While a native modal is showing the bridge therefore leaves the
+      // chord to the browser: no dispatch, no preventDefault (the dialog
+      // closes and returns focus itself — no component Esc-handler added,
+      // matching the `overlay-open` gate doctrine for popover/menu above).
+      if (event.key === 'Escape' && document.querySelector('dialog:modal') !== null) return
       const letter = event.key.length === 1 && /^[a-z]$/i.test(event.key) ? event.key.toUpperCase() : null
       // Typing a letter INTO a text-editing path never arms a chord prefix
       // (conventions § UI conventions: shortcuts never bind while editing).

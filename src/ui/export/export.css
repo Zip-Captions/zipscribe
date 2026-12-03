@@ -1,12 +1,29 @@
-/* Export dialog (unit-202) — token-only colors, ws-* conventions. */
-.zip-export-backdrop {
+/* Export dialog (unit-202) — token-only colors, ws-* conventions.
+   unit-117 (#64 defect 5, Baseline-2023 [RULING]): the hand backdrop div is
+   gone — the root is a NATIVE <dialog> opened with showModal(); the top
+   layer, ::backdrop and the inert background are the browser's (MWG dialog
+   mandatory overscroll rules included). `display` stays scoped to [open]. */
+dialog.zip-export-dialog {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+  margin: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+}
+dialog.zip-export-dialog[open] {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 60;
+}
+dialog.zip-export-dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog.zip-export-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 .zip-export-card {
   background: var(--bg-panel);

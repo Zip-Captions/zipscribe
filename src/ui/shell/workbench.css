@@ -474,6 +474,29 @@ body,
   border: 1px solid var(--warning);
   border-radius: 4px;
 }
+/* unit-117 (#64 defect 4): the Offline panel's download confirm is a NATIVE
+   <dialog role=alertdialog> (showModal) — centered in the top layer above
+   the panel's own modal; the popover/header confirm instances stay plain
+   in-flow boxes (`.ws-confirm` above). `display` scoped to [open] per MWG. */
+dialog.ws-confirm {
+  display: none;
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(420px, calc(100vw - 32px));
+  height: fit-content;
+}
+dialog.ws-confirm[open] {
+  display: flex;
+}
+dialog.ws-confirm:modal {
+  overscroll-behavior: contain;
+}
+dialog.ws-confirm::backdrop {
+  background: rgb(0 0 0 / 55%);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
 
 /* unit-08 (FR-08.5, #68): the job-level download confirmation rendered by
    the header while the popover is closed (toolbar Align-to-audio) — pinned
@@ -852,7 +875,11 @@ body,
   gap: 8px;
   justify-content: flex-end;
 }
-/* CC-204.6: the Offline models panel (US-204.3). */
+/* CC-204.6: the Offline models panel (US-204.3). unit-117 (#64, Baseline-2023
+   [RULING]): About + Offline are NATIVE <dialog>s opened with showModal() —
+   the top layer, ::backdrop and the inert background are the browser's;
+   z-index/backdrop divs are not re-implemented here. `display` is scoped to
+   [open] (MWG: an unconditional display would override the closed state). */
 .ws-offline-panel {
   position: fixed;
   top: 64px;
@@ -862,7 +889,6 @@ body,
   width: min(560px, calc(100vw - 32px));
   max-height: calc(100vh - 120px);
   overflow: auto;
-  display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 16px;
@@ -870,6 +896,17 @@ body,
   border-radius: 12px;
   background: var(--bg-panel);
   box-shadow: 0 14px 40px rgb(0 0 0 / 60%);
+}
+dialog.ws-offline-panel[open] {
+  display: flex;
+}
+dialog.ws-offline-panel:modal {
+  overscroll-behavior: contain; /* MWG mandatory: scroll gestures in the dialog never chain to the page */
+}
+dialog.ws-offline-panel::backdrop {
+  background: rgb(0 0 0 / 55%);
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 .ws-offline-panel-head {
   display: flex;
