@@ -1159,6 +1159,12 @@ export function Transcript(props: TranscriptProps): ReactElement {
                 role="listitem"
                 tabIndex={0}
                 aria-label={`${label}, ${formatTimecode(block.start)}, ${block.text}`}
+                // unit-117 (#64 defect 6): selection was visual-only. The
+                // row is a listitem (no selectable role — aria-selected
+                // would be invalid ARIA here), so the selected row exposes
+                // aria-current="true"; it MOVES with the selection (the
+                // frozen data-testid + ts-row-selected class stay).
+                aria-current={selected ? 'true' : undefined}
                 className={`ts-row${selected ? ' ts-row-selected' : ''}`}
                 style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${item.start}px)` }}
                 onClick={() => {

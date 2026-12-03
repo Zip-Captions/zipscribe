@@ -104,7 +104,7 @@ test.describe('CC-114.5 (L5): the popover lists no phantom engines and its sizes
     }
 
     // Open the Offline models panel (same ⋯ route the frozen CC-204.6 uses).
-    await page.getByRole('button', { name: '⋯' }).click()
+    await page.getByRole('button', { name: 'More' }).click()
     await page.getByRole('menuitem', { name: /offline models/iu }).click()
     await expect(page.getByTestId('offline-cache-panel')).toBeVisible({ timeout: 15_000 })
 

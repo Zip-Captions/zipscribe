@@ -44,7 +44,7 @@ test.describe('CC-116.7 (L5): popover + ⋯ menu dismissal — #62 replay', () =
     await boot(page)
     await intakeMedia(page)
 
-    const menuButton = page.getByRole('button', { name: '⋯' })
+    const menuButton = page.getByRole('button', { name: 'More' })
     await menuButton.click()
     const menu = page.getByRole('menu', { name: 'More' })
     await expect(menu, 'the ⋯ menu opened').toBeVisible({ timeout: 10_000 })
@@ -91,14 +91,14 @@ test.describe('CC-116.7 (L5): popover + ⋯ menu dismissal — #62 replay', () =
     // trigger: the mouse path is absent, so only the single-overlay wiring can
     // close the menu — this leg reddens if that wiring is removed (the mouse
     // legs alone do not, PR #97 reviewer MINOR).
-    await page.getByRole('button', { name: '⋯' }).click()
+    await page.getByRole('button', { name: 'More' }).click()
     const menu = page.getByRole('menu', { name: 'More' })
     await expect(menu, 'the menu opened').toBeVisible({ timeout: 10_000 })
     await page.getByTestId('transcribe-button').focus()
     await page.keyboard.press('Enter')
     await expect(page.getByTestId('transcribe-popover'), 'the keyboard-opened popover mounted').toBeVisible({ timeout: 10_000 })
     await expect(menu, 'the exclusivity wiring closed the menu (no pointer event)').toHaveCount(0)
-    await expect(page.getByRole('button', { name: '⋯' })).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.getByRole('button', { name: 'More' })).toHaveAttribute('aria-expanded', 'false')
   })
 
   test('CC-116.7: opening one overlay closes the other — geometry proves no second-overlay occlusion', async ({ page }) => {
@@ -110,7 +110,7 @@ test.describe('CC-116.7 (L5): popover + ⋯ menu dismissal — #62 replay', () =
     // ⋯ open → popover open: only the popover is mounted; its first model row
     // is the TOPMOST element at its own centre (nothing of a second overlay
     // occludes it — the #62 stacking finding, boxes/lengths only).
-    await page.getByRole('button', { name: '⋯' }).click()
+    await page.getByRole('button', { name: 'More' }).click()
     const menu = page.getByRole('menu', { name: 'More' })
     await expect(menu).toBeVisible({ timeout: 10_000 })
     await page.getByTestId('transcribe-button').click()
@@ -134,7 +134,7 @@ test.describe('CC-116.7 (L5): popover + ⋯ menu dismissal — #62 replay', () =
     await expect(page.getByTestId('transcribe-popover')).toHaveCount(0)
     await page.getByTestId('transcribe-button').click()
     await expect(page.getByTestId('transcribe-popover')).toBeVisible({ timeout: 10_000 })
-    await page.getByRole('button', { name: '⋯' }).click()
+    await page.getByRole('button', { name: 'More' }).click()
     await expect(menu, 'the menu reopened').toBeVisible({ timeout: 10_000 })
     await expect(page.getByTestId('transcribe-popover'), 'opening the menu closed the popover').toHaveCount(0)
     expect(await page.locator('[data-testid="transcribe-popover"]').count(), 'never both mounted').toBe(0)

@@ -27,7 +27,11 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'tests/unit/**/*.test.ts', 'tests/unit/**/*.test.tsx'],
-    setupFiles: ['src/test-support/matchers.ts'],
+    // unit-117: jsdom lacks HTMLDialogElement.showModal/close/inert (measured
+    // on the pinned jsdom 30.1.3) — this setup module shims them IN TESTS
+    // ONLY (feature-detected, no-op on environments that implement them;
+    // `src/**` product code always renders the real native element).
+    setupFiles: ['src/test-support/matchers.ts', 'src/test-support/dialog-polyfill.ts'],
     // The gate-spawning scaffold re-enters the suite when it is itself the
     // spawned child (`ZIPSCRIBE_CHILD=1` — same guard as gates.test's own
     // `isChildRun()` check on its recursive test). gates.test invokes

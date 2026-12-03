@@ -122,7 +122,7 @@ function modelRow(page: Page, id: string) {
 }
 
 async function openPanel(page: Page): Promise<void> {
-  await page.getByRole('button', { name: '⋯' }).click()
+  await page.getByRole('button', { name: 'More' }).click()
   await page.getByRole('menuitem', { name: /offline models/iu }).click()
   await expect(page.getByTestId('offline-cache-panel')).toBeVisible({ timeout: 10_000 })
   await expect(page.getByTestId('offline-cache-panel').getByText('Checking cached models…')).toHaveCount(0, { timeout: 15_000 })

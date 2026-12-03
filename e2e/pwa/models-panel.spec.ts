@@ -47,7 +47,7 @@ function installPersistSpy(grant: boolean): void {
 }
 
 async function openPanel(page: import('@playwright/test').Page): Promise<void> {
-  await page.getByRole('button', { name: '⋯' }).click()
+  await page.getByRole('button', { name: 'More' }).click()
   await page.getByRole('menuitem', { name: /offline models/iu }).click()
 }
 

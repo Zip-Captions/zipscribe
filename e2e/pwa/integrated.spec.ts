@@ -125,7 +125,7 @@ test.describe('CC-204.8 CC-11.2: integrated offline PWA journey (chromium)', () 
 
     // 4. Offline models panel on the updated build.
     await openAppWithBridges(page, base)
-    await page.getByRole('button', { name: '⋯' }).click()
+    await page.getByRole('button', { name: 'More' }).click()
     await page.getByRole('menuitem', { name: /offline models/iu }).click()
     await expect(page.getByText(/whisper-tiny/iu), 'models panel lists registry models post-update').toBeVisible({ timeout: 15_000 })
 
