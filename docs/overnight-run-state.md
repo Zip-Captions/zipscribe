@@ -1,10 +1,16 @@
 # Overnight run — canonical run state
 
-**Status: ACTIVE** (overnight MVP-remediation run, started 2026-11-27)
+**Status: COMPLETED** (overnight MVP-remediation run, started 2026-11-27; ladder M1–M6
+fully merged 2026-12-04). The planned ladder is done — every unit merged to `develop` with
+all gates green + its issue closed; develop tip **2621287**. The **MVP validation gate is
+the owner's to close** (this run does not declare it closed). Final summary:
+`docs/overnight-run-summary-2026-12-04.md`. Everything below the FINAL block is
+informational history (per `.agent/AGENTS.md` § Session start / resume — COMPLETED ⇒
+informational only).
 
 This is the canonical handoff file wired into `.agent/AGENTS.md` § Session start / resume
 protocol. A new session needs only the words "resume where we left off" — the protocol
-section sends it here. Last updated: 2026-12-03 ~03:00 local (see CURRENT block below). The acting orchestrator
+section sends it here. Last updated: 2026-12-04 (COMPLETED — see FINAL block below). The acting orchestrator
 MUST rewrite this file (and append the ledger) before parking/ending a session, and flip
 Status to COMPLETED/DORMANT when the run truly ends.
 
@@ -18,16 +24,30 @@ on a develop-based branch), read the identical-content backup
 one-line user prompt like "resume our planned work" must be enough: this file + the
 AGENTS.md § Session start / resume protocol carry everything.
 
-## CURRENT (2026-12-03 ~01:30) — supersedes the park snapshot below
+## FINAL — COMPLETED (2026-12-04)
 
-**Last updated: 2026-12-03 ~03:00 local.** develop tip **0bcc237** (#98/unit-117 merged → #64 closed; #97/unit-116 → #62; #92 → #67; **#63 verified-and-closed** — labels/defaults were unit-304 CC-304.5, download-confirm focus-in was unit-117).
+**develop tip `2621287`.** All M1–M6 ladder units merged + issues closed. The last unit,
+**unit-118 (PR #100 → closes #66)**, landed ⌘A select-all (full ordered block list), Esc
+closes find (re-using the unit-116 overlay-dismissal, no new binding), and the undo-scope
+`[RULING]` (media-intake + caption-import non-undoable via additive `foldIntoHistory` +
+`applyWithoutHistory`; explicit non-keyboard Remove media / Remove imported captions; frozen
+FR-102 `temporal` config byte-untouched; CC-104.7 frozen re-pin falsifiable via
+`AUTHORIZED_AMENDMENTS`). Reviewer READY TO MERGE; CI quality PASS (`47353148814`) incl.
+criteria-traceability crediting CC-118.1–.8.
 
-**unit-117 (#64) MERGED** (PR #98, squash → develop `0bcc237`): ⋯ `aria-label`, About/Offline/download-confirm/Export migrated to native `<dialog>.showModal()` (MWG; Baseline 2023 declared in `.agent/AGENTS.md`), transcript `aria-current`, preset `aria-pressed`, distinct offline button names. Reviewer READY TO MERGE (0 MAJOR; Escape deferral in `useCommands.ts` cannot reach #62 popover/menu — `dialog:modal` matches only native modals; frozen CommandBinding byte-check 0; package.json empty diff). CC-117.9 `[MANUAL]` (NVDA/VoiceOver sweep) deferred to release. **#63 verified-and-closed** (unit-304 CC-304.5 `tests/unit/workbench/transcribe-popover-labels.test.tsx` + `src/ui/language-labels.ts` for model/language friendly labels + Auto-detect default; unit-117 fixed the download-confirm focus-in; no-cancel/popover-stays-open residual = #50-A, out of #63's scope).
+Two CI-only (non-unit) defects fixed on the #100 branch on the way to green: the
+frozen-anchor base-equality leg (shallow-CI partial-checkout tolerance) and the CC-118.6/.7
+e2e titles (re-parented to lead with their CC-ID so `junit-trust` credits them). Both were
+correctness-of-harness fixes; no assertion/threshold was weakened.
 
-**ONLY #66 remains, then FINAL roll-up.** #66 (keymap, `caption-studio-ui`, `Meta+A`/`Ctrl+A`+Esc-find+undo-scope) is **grounded** — 3 fixes: (1) **⌘A select-all** — handler `src/ui/commands/useEditorCommands.ts` `registerCommandHandler('transcript.select-all', …)` sets `editor.setSelection({anchor,focus})` from **mounted virtualized** rows → fix to full ordered block list (the frozen `Meta+A`/`Ctrl+A when:not-editing` binding rows in `registry.ts` stay **byte-identical** — fix is the handler body only); (2) **Esc closes find** — route find-open into the #62 overlay-dismissal (the `search-open` gate + `registerSearchOpenReader` already exist; add Escape→close-find gated on `search-open`, EXTENDS pattern, registry-only keydown rule); (3) **undo scope per plan [RULING]** (authoritative — do NOT re-decide): media-intake (`src/state/services/intake.ts`) + caption-import (`src/state/services/caption-import.ts`) currently create undo steps → route via the existing `applyWithoutHistory` path (as transcribe-commit/translation-apply already do), **frozen FR-102 `temporal` config (`partialize:{project}`, `limit:150`, `jumpable:false`) MUST NOT change**; and **ADD explicit non-undoable removal actions** "Remove media" + "Remove imported captions" (none exist today). Re-verify **⌘⇧L** cycle-view now works post-#51. **OUT of scope:** ⌘⇧M merge, ⌘\ caption-visibility (filed separately); the "Works" bindings (don't touch).
+**No open PRs. No remaining ladder work.** The MVP validation gate is owner-owned; see
+`docs/overnight-run-summary-2026-12-04.md` "Recommended owner steps" (real-Chrome
+NVDA/VoiceOver CC-117.9, full `verify:intent` + per-journey UX-walk spot-check on reference
+hardware via `pnpm qualify`, re-sweep #48/#52/#50/#56). Remaining open issues (#48/#52/#65/
+#50/#56/#49 + #90/#95/#75) are owner-re-sweep / partial / out-of-ladder / backlog — not
+un-finished ladder units.
 
-- **Orchestrator proposed default for the under-specified half** (owner-redirectable): expose "Remove media"/"Remove imported captions" as **non-keyboard menu items** (⋯-menu / Media tab) to keep the frozen keyboard registry + `registry.test.ts` snapshot + design.md keyboard table byte-identical (no new binding rows). Non-undoable. A [RULING] authorizes additive updates to any frozen FR-102 test that asserts the OLD "undo un-imports transcript/media" behavior (faithful replacement, never deleted) — plan: "ledger if frozen tests bind current behavior."
-- **NEXT ACTION:** author `.ai-dlc/caption-studio-ui/unit-118-keymap-deviations-and-undo-scope.md` (SPEC-GUIDE sections + [RULING] + undo-scope per plan) → branch off develop `0bcc237` → builder (pre-push prettier/typecheck/test gates + re-sign `qualify` LAST) → reviewer (≥ the FR-102 frozen-surface scrutiny) → CI → squash-merge closes #66 → **FINAL roll-up** (us-coverage/verify:intent, harness spot-check per journey, `docs/overnight-run-summary-2026-11-28.md`, Status→COMPLETED; do NOT declare MVP gate closed — owner does).
+## PRIOR CURRENT (2026-12-03 ~01:30) — superseded
 
 ## PRIOR CURRENT (2026-12-02 ~10:10) — superseded
 
