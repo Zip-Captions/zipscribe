@@ -185,6 +185,10 @@ test.describe('unit-118 (issue #66): keymap deviations + undo scope', () => {
     await expect.poll(() => page.evaluate(() => (window as unknown as Bridges).__zipEditorBridge?.getEditorState().videoReady ?? true), { timeout: 5_000, message: '⌘Z never restores the media' }).toBe(false)
     await expect.poll(() => page.evaluate(() => (window as unknown as Bridges).__zipEditorBridge?.getEditorState().blockCount ?? -1), { timeout: 5_000 }).toBe(0)
   })
+})
+
+test.describe('CC-118.6: ⌘⇧L cycles the transcript view (observable change, post-#51)', () => {
+  test.skip(process.env.ZIPSCRIBE_CHILD === '1', 'gates-scaffold child run: authoritative execution is the parent `pnpm test:e2e` / verify:unit')
 
   test('CC-118.6: ⌘⇧L cycles the transcript view (observable change, post-#51)', async ({ page }) => {
     test.setTimeout(120_000)
@@ -233,6 +237,10 @@ test.describe('unit-118 (issue #66): keymap deviations + undo scope', () => {
     const seen = new Set([initial, second, third])
     expect(seen.size, 'the chord CYCLES (≥ 3 distinct observed states over two presses)').toBeGreaterThanOrEqual(3)
   })
+})
+
+test.describe('CC-118.7: no-regression — Space, ⌘Z/⌘⇧Z, ⌘F, ⌘/, popover Esc + outside-click still work', () => {
+  test.skip(process.env.ZIPSCRIBE_CHILD === '1', 'gates-scaffold child run: authoritative execution is the parent `pnpm test:e2e` / verify:unit')
 
   test('CC-118.7: no-regression — Space, ⌘Z/⌘⇧Z, ⌘F, ⌘/, popover Esc + outside-click still work', async ({ page }) => {
     test.setTimeout(120_000)
