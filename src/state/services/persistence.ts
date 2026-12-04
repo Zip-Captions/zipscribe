@@ -311,6 +311,15 @@ const BLANK_ASSET: MediaAsset = {
 }
 
 /**
+ * EXTENDS (unit-118, additive): the canonical blank-asset payload — the SAME
+ * `BLANK_ASSET` the New-project row owns. `Remove media` restores exactly
+ * this state (never a second "no media" truth).
+ */
+export function createBlankAsset(): MediaAsset {
+  return structuredClone(BLANK_ASSET)
+}
+
+/**
  * unit-113 (FR-113.3): the one blank-project factory — `createProjectRow`
  * persists its output and the New-project activation applies it through the
  * SAME open seam, so the header/asset-card/stage reset renders the honest

@@ -92,6 +92,17 @@ export interface EditorApp {
    * commands.
    */
   applyWithoutHistory(mutate: (draft: { project: Project | null }) => void): void
+  /**
+   * unit-118 EXTENDS (#66, CC-118.4): fold a just-applied JOB OUTPUT into
+   * the ALREADY-recorded history snapshots of the given project (and, with
+   * `baseline`, into empty pre-project snapshots), so a later ⌘Z reverts a
+   * genuine prior edit WITHOUT reverting the import — "⌘Z never reverts an
+   * import; genuine prior edits still undo". The frozen FR-102 `temporal`
+   * configuration is untouched (only the recorded snapshot CONTENTS of the
+   * current project are folded; step count/limit/partialize unchanged).
+   * Paired with `applyWithoutHistory` — never for user commands.
+   */
+  foldIntoHistory(projectId: string, fold: (project: Project) => void, baseline?: Project): void
   dispose(): void
 }
 
@@ -314,6 +325,32 @@ export function createEditorApp(deps: EditorAppDeps): EditorApp {
         commit((root) => mutate(root))
       } finally {
         temporal.resume()
+      }
+    },
+    foldIntoHistory(projectId, fold, baseline) {
+      const temporal = temporalStore()
+      type Snapshot = { project?: Project | null }
+      const patchOne = (snapshot: Snapshot): Snapshot => {
+        if (snapshot.project === undefined || snapshot.project === null) {
+          return baseline === undefined ? snapshot : { project: structuredClone(baseline) }
+        }
+        if (snapshot.project.id !== projectId) return snapshot
+        const next = produce(snapshot.project, fold)
+        return next === snapshot.project ? snapshot : { project: next }
+      }
+      const patch = (states: Snapshot[]): Snapshot[] => {
+        let changed = false
+        const out = states.map((snapshot) => {
+          const patched = patchOne(snapshot)
+          if (patched !== snapshot) changed = true
+          return patched
+        })
+        return changed ? out : states
+      }
+      const pastStates = patch(temporal.pastStates)
+      const futureStates = patch(temporal.futureStates)
+      if (pastStates !== temporal.pastStates || futureStates !== temporal.futureStates) {
+        store.temporal.setState({ pastStates, futureStates })
       }
     },
     dispose() {

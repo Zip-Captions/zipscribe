@@ -153,4 +153,22 @@ export const CLOSURE_ANCHOR_AUTHORIZED_MODS: readonly string[] = [
   'e2e/status/popover-truth.spec.ts',
   'e2e/status/stale-chunk-self-heal.spec.ts',
   'vitest.config.ts',
+  // unit-118 (orchestrator adjudication Option A, unit-118 #66): the [RULING]
+  // (undo = transcript edits only; the caption import is JOB OUTPUT recorded
+  // via applyWithoutHistory, and media/captions removal is an EXPLICIT menu
+  // action — not an undo step) SUPERSEDES the pre-#66 "import = one undo step"
+  // assertion inside the frozen CC-104.7 flow. The amendment is SURGICAL (only
+  // the import-undo assertions changed: `import = one undo step`→`ZERO` and the
+  // five downstream offsets shifted −1, each genuine step still +1 over the
+  // previous; every report/QC-jump/retime/align/word-timing assertion is
+  // byte-preserved) and the flow ADDS a new deterministic CC-104.7 leg proving
+  // a genuine edit made BEFORE the import still undoes while ⌘Z after the
+  // import keeps the imported rows. falsifiable: base pinned to the true
+  // original blob (d1c28a1), head pinned to the amended bytes — a tamper
+  // reddens both the digest leg and the base-equality leg in
+  // frozen-anchor.test.ts, whose AUTHORIZED_AMENDMENTS machinery is the other
+  // M entry here (the round-3 in-file pattern: the anchor that carries the
+  // amendment is itself legitimately touched).
+  'e2e/transcript/import-qc-flow.spec.ts',
+  'tests/unit/app/frozen-anchor.test.ts',
 ]

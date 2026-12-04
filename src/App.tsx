@@ -99,7 +99,7 @@ export function App(): ReactNode {
       settings={context.settings}
       project={context.project}
       intake={context.intake}
-      transport={{ app: context.editorApp, stage: context.stage, rafs: context.rafs, captionImport: context.captionImport, visualizer: context.visualizer }}
+      transport={{ app: context.editorApp, stage: context.stage, rafs: context.rafs, captionImport: context.captionImport, visualizer: context.visualizer, removal: context.importScope }}
       persistence={context.persistence}
       exportDeps={{ exportService: context.exportService, getSourceBlob: (projectId) => context.getSourceBlob(projectId) }}
       onTabChange={(tab) => {

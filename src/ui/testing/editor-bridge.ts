@@ -52,6 +52,9 @@ interface EditorBridge {
     videoReady: boolean
     viewMode: 'source' | 'translation' | 'split'
     activeLanguage: string | null
+    /** unit-118 (CC-118.1, additive): the block selection truth (⌘A selects
+     *  the FULL ordered list — asserted against state, not mounted rows). */
+    selection: { anchorBlockId: string | null; focusBlockId: string | null }
   }
   scrubTo(time: number): void
   releaseScrub(): void
@@ -218,6 +221,7 @@ export function installEditorBridge(): void {
         videoReady: stage.isVideoReady(),
         viewMode: editor.viewMode,
         activeLanguage: editor.activeLanguage,
+        selection: { anchorBlockId: editor.selection.anchorBlockId, focusBlockId: editor.selection.focusBlockId },
       }
     },
     scrubTo(time: number): void {

@@ -30,6 +30,7 @@ import type { CaptionImportPort } from '../../state/services/caption-import'
 import type { EditorApp } from '../../state/history'
 import type { LoadedProject, PersistenceDeps, PersistenceService, RelinkField, SaveState, SaveStateName } from '../../state/services/persistence'
 import { isBlankMediaAsset } from '../../state/services/persistence'
+import type { ImportScopeService } from '../../state/services/import-scope'
 import type { RafDriver } from '../../state/services/playback/arbitrator'
 import type { StageController } from '../../app/stage'
 import type { VisualizerRuntime } from '../../app/visualizer-runtime'
@@ -68,6 +69,13 @@ export interface WorkbenchTransport {
   captionImport?: CaptionImportPort
   /** unit-107 (FR-107.4): visualizer runtime mount (audio stage). */
   visualizer?: VisualizerRuntime
+  /**
+   * EXTENDS (unit-118, #66 — optional, additive): the undo-scope service
+   * (FR-118.2/.6). Present ⇒ caption imports commit through it (no undo
+   * step) and the Media tab exposes the two explicit NON-keyboard removal
+   * actions; absent, every frozen mount path is byte-identical.
+   */
+  removal?: ImportScopeService
 }
 
 /** unit-202 (FR-202.1/.2/.3): the export dependencies, injected by the
@@ -928,29 +936,68 @@ export function Workbench(props: WorkbenchProps): ReactNode {
   const openPopover = useCallback((): void => {
     setPopoverOpen(true)
     setMenuOpen(false)
-  }, [])
+    // unit-118 (CC-118.2): single overlay — opening a header overlay closes find.
+    transport?.app.editor.setSearchOpen(false)
+  }, [transport])
   const togglePopover = useCallback((): void => {
     if (!popoverOpen) setMenuOpen(false)
     setPopoverOpen(!popoverOpen)
-  }, [popoverOpen])
+    if (!popoverOpen) transport?.app.editor.setSearchOpen(false)
+  }, [popoverOpen, transport])
   // PwaChrome reports every ⋯-menu toggle here; opening the menu closes the
   // popover (the mirror of openPopover — mutual exclusion, no global store).
-  const onMenuOpenChange = useCallback((open: boolean): void => {
-    setMenuOpen(open)
-    if (open) setPopoverOpen(false)
-  }, [])
+  const onMenuOpenChange = useCallback(
+    (open: boolean): void => {
+      setMenuOpen(open)
+      if (open) {
+        setPopoverOpen(false)
+        transport?.app.editor.setSearchOpen(false)
+      }
+    },
+    [transport],
+  )
+  // unit-118 (#66, CC-118.2): find/search is the THIRD overlay in the
+  // unit-116 single-overlay model. Its truth is the editor store (`searchOpen`,
+  // driven ONLY by the registry `transcript.search-open`), mirrored into React
+  // state by an edge subscription — opening find closes the header overlays
+  // (the reverse direction is the mutual-exclusion added to the popover/menu
+  // open paths below), and the `overlay-open` gate reader now includes it, so
+  // Escape resolves to `overlay.close` (precedence 0, above `not-editing`)
+  // instead of `transcript.deselect` — NO new binding row, the frozen registry
+  // stays byte-identical. Focus before the open is restored on close (the
+  // popover doctrine — focus never strands on the unmounted input).
+  const [findOpen, setFindOpen] = useState<boolean>(transport?.app.editor.getState().searchOpen ?? false)
+  const findFocusRestoreRef = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (transport === undefined) return
+    let prev = transport.app.editor.getState().searchOpen
+    return transport.app.editor.subscribe(() => {
+      const next = transport.app.editor.getState().searchOpen
+      if (next && !prev) {
+        // Synchronous with the dispatch — still the PRE-open focus target
+        // (Transcript's focus-into-input effect runs later, in React-land).
+        findFocusRestoreRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+        setFindOpen(true)
+        setPopoverOpen(false)
+        setMenuOpen(false)
+      } else if (!next && prev) {
+        setFindOpen(false)
+      }
+      prev = next
+    })
+  }, [transport])
   // The `overlay-open` gate reader (registry reader-injection precedent,
   // registerSearchOpenReader): the truth is React state, mirrored into a ref
   // so the once-registered reader never reads a stale closure.
   const overlayOpenRef = useRef(false)
-  overlayOpenRef.current = popoverOpen || menuOpen
+  overlayOpenRef.current = popoverOpen || menuOpen || findOpen
   useEffect(() => registerOverlayOpenReader(() => overlayOpenRef.current), [])
   // `overlay.close` (Escape, gated overlay-open): close whichever overlay is
   // open and return focus to its trigger. Re-registered while an overlay is
   // open so the handler sees the current state (registerCommandHandler
   // ownership precedent — the mounted surface owns its handler).
   useEffect(() => {
-    if (!popoverOpen && !menuOpen) return
+    if (!popoverOpen && !menuOpen && !findOpen) return
     return registerCommandHandler('overlay.close', () => {
       if (popoverOpen) {
         setPopoverOpen(false)
@@ -958,9 +1005,14 @@ export function Workbench(props: WorkbenchProps): ReactNode {
       } else if (menuOpen) {
         setMenuOpen(false)
         document.querySelector<HTMLButtonElement>('.shell-pwa-menu-button')?.focus()
+      } else {
+        transport?.app.editor.setSearchOpen(false)
+        const restore = findFocusRestoreRef.current
+        if (restore !== null && restore.isConnected) restore.focus()
+        findFocusRestoreRef.current = null
       }
     })
-  }, [popoverOpen, menuOpen])
+  }, [popoverOpen, menuOpen, findOpen, transport])
   // FR-116.2 (#62): outside POINTERDOWN dismisses the popover — added on
   // open, removed on close (no leak). Anything inside the trigger's wrapper
   // (trigger + popover + its surfaces) keeps the popover open.
@@ -1666,6 +1718,31 @@ export function Workbench(props: WorkbenchProps): ReactNode {
                       stays on the Media tab (the DropZone picker is gone with the
                       first-run screen); no project ⇒ no affordance (empty copy). */}
                   {currentProject !== null && !isBlankMediaAsset(currentProject.asset) && transport?.captionImport !== undefined && <MediaCaptionAddButton onFiles={(files) => routeSelection(files)} />}
+                  {/* unit-118 (#66, FR-118.6): the two EXPLICIT removal actions —
+                      plain menu buttons on the Media tab, deliberately NOT keyboard
+                      bindings — each non-undoable (applyWithoutHistory in the
+                      service). Visibility reads the service truth (never a guess). */}
+                  {transport?.removal !== undefined && (
+                    <div className="ws-media-removal">
+                      {transport.removal.hasMedia() && (
+                        <button
+                          type="button"
+                          data-testid="remove-media"
+                          className="ws-button"
+                          onClick={() => {
+                            transport.removal?.removeMedia()
+                          }}
+                        >
+                          Remove media
+                        </button>
+                      )}
+                      {transport.removal.hasImportedCaptions() && (
+                        <button type="button" data-testid="remove-imported-captions" className="ws-button" onClick={() => transport.removal?.removeImportedCaptions()}>
+                          Remove imported captions
+                        </button>
+                      )}
+                    </div>
+                  )}
                   {/* Unit-106 slice C (FR-106.5): the project list mounts BELOW the asset card when the persistence seam is injected — absent, the Media tab renders byte-identically to unit-101. The editor seam restores the reopen context (FR-106.5); project content loading is the caller's (slice D wires onOpenProject through src/app/context.ts). */}
                   {persistence !== undefined && (
                     <ProjectList
@@ -1809,6 +1886,7 @@ export function Workbench(props: WorkbenchProps): ReactNode {
             // a hunt. Cancel/reject never reach this callback.
             setTab('subtitles')
           }}
+          commit={transport.removal !== undefined ? (payload) => transport.removal?.applyCaptionsImport(payload) ?? null : undefined}
         />
       )}
       <input

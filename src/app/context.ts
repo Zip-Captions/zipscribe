@@ -12,7 +12,6 @@
 import { createJobsStore } from '../state/jobs'
 import type { JobsStore } from '../state/jobs'
 import type { ProjectStore } from '../state/project'
-import { buildProjectFromAsset } from '../state/project'
 import { createSettingsStore } from '../state/settings'
 import type { SettingsStore } from '../state/settings'
 import { createIntakeService } from '../state/services/intake'
@@ -25,6 +24,8 @@ import { createChromeTranslationEngine } from '../engine/translate/chrome-transl
 import type { TranslationEngine } from '../engine/translate/engine'
 import type { WorkerEnginePort } from '../state/services/engine-port'
 import { createTranscribeCommitService } from '../state/services/transcribe-commit'
+import { createImportScopeService } from '../state/services/import-scope'
+import type { ImportScopeService } from '../state/services/import-scope'
 import type { TranscribeCommitService } from '../state/services/transcribe-commit'
 import { createPersistenceService, isBlankMediaAsset } from '../state/services/persistence'
 import type { LastOpenedStore, LoadedProject, PanelState, PersistenceDeps, PersistenceService, RelinkOutcome } from '../state/services/persistence'
@@ -147,6 +148,13 @@ export interface AppContext {
   beginNewProjectClaim(): void
   settleNewProjectClaim(projectId: string): void
   transcribeCommit: TranscribeCommitService
+  /**
+   * unit-118 EXTENDS (#66, [RULING]): the undo-scope service — media intake
+   * and caption import are job output (never undo steps); the Media tab's
+   * explicit NON-keyboard removals run through it. Wired into the editor
+   * transport as `removal` (App.tsx).
+   */
+  importScope: ImportScopeService
   /**
    * FR-204.4 (unit-204): the verified model cache (unit-03 doctrine, browser
    * configuration shared with the ASR worker) — the ⋯ → Offline models panel
@@ -783,6 +791,12 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
   // the initial JS graph, CC-112.7). The ziptest bridge can still swap in a
   // canned importer via `setCaptionImportOverride`.
   let importService: ImportCaptionsService = createEngineImportCaptionsService()
+  // unit-118 (issue #66, [RULING]): the UNDO SCOPE service — media intake and
+  // user caption import are JOB OUTPUT (applyWithoutHistory; ⌘Z never reverts
+  // them) and the two explicit NON-keyboard removals the Media tab exposes.
+  // The frozen FR-102 temporal configuration is untouched (the service moves
+  // WHICH dispatches record steps, never the config).
+  const importScope = createImportScopeService(editorApp, { stage })
   // FR-113.3 (unit-113, #58): the intake's project port FILLS an activated
   // EMPTY (blank) row instead of spawning a sibling the header doesn't show
   // — identity + name ride the row (the user pressed New; media doesn't
@@ -799,9 +813,9 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
   let newClaimUntil = 0
   let parkedProbe: { asset: MediaAsset; captionImport: CaptionImportResult | undefined } | null = null
   function fillBlank(currentId: string, name: string, asset: MediaAsset, captionImport: CaptionImportResult | undefined): void {
-    const now = Date.now()
-    const built = buildProjectFromAsset(asset, captionImport, now)
-    editorApp.project.loadProject?.({ ...built, id: currentId, name, updatedAt: now })
+    // unit-118: media-set onto the blank row is JOB OUTPUT — no undo step
+    // (same shape `loadProject` receives, via the undo-scope service).
+    importScope.applyBlankFill(currentId, name, asset, captionImport)
   }
   function beginNewProjectClaim(): void {
     parkedProbe = null
@@ -817,7 +831,7 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
       fillBlank(projectId, current.name, parked.asset, parked.captionImport)
       return
     }
-    editorApp.project.createProject(parked.asset, parked.captionImport)
+    importScope.applyIntakeProject(parked.asset, parked.captionImport)
   }
   const intakeProjectPort: ProjectStore = {
     getState: () => editorApp.project.getState(),
@@ -834,11 +848,11 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
         window.setTimeout(() => {
           if (parkedProbe !== parked) return
           parkedProbe = null
-          editorApp.project.createProject(asset, captionImport)
+          importScope.applyIntakeProject(asset, captionImport)
         }, 4_000)
         return
       }
-      editorApp.project.createProject(asset, captionImport)
+      importScope.applyIntakeProject(asset, captionImport)
     },
     hasBlocks: () => editorApp.project.hasBlocks(),
     setProjectName: (name) => editorApp.project.setProjectName(name),
@@ -994,6 +1008,7 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
     transcribeCommit,
     beginNewProjectClaim,
     settleNewProjectClaim,
+    importScope,
     modelCache,
     applyLoadedProject,
     restoreLastOpened,
