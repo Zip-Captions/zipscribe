@@ -49,25 +49,25 @@ block at the top of `docs/overnight-run-state.md`. On receiving it, do exactly t
 
 ### Pre-answered run config (for step 2)
 
-| key | value |
-|---|---|
-| `repo` | `Zip-Captions/zipscribe`, remote `origin` (SSH), base `develop` (remote default), merge **squash** |
-| `units` | W1 `ai-dlc/caption-studio-ui/unit-119-error-copy-integrity` → W2 `…/unit-120-transcribe-start-feedback` → W3 `…/unit-121-disabled-contrast-token` → W4 `ai-dlc/styling-and-export/unit-208-overlay-preview-style-sync` → W5 `…/unit-122-zoom-commit-latency` → W6 `…/unit-123-user-guide-discoverability` → W7a–d `ai-dlc/modern-web-guidance/unit-mwg-policy-config`, `…unit-mwg-modern-js`, `…unit-mwg-native-dialogs`, `…unit-mwg-popover-forms`; spec = this plan's workstream section + the linked issue body; unit files created by the orchestrator with numbered `CC-…` ids |
-| `prior state` | none — no open PRs (verify `gh pr list --state open`); nothing pushed ahead of `develop`; first unit starts at build |
-| `standing file` | `.agent/AGENTS.md` (via `opencode.json` `instructions`) — unit exit gate = `knowledge/conventions.md` § Exit gates |
-| `gates` | `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build && pnpm check-bundle`, `pnpm test:e2e` (scoped legs per unit + full suite at intent-relevant units), `pnpm verify:unit --from-branch` |
-| `test conventions` | verbatim from `.agent/overnight-run-config.md` § 2026-10-28 `test conventions` (beside-source vitest, jsdom opt-in, Playwright e2e, no mocking the unit under test, no network in tests, coverage from `settings.yml`) |
-| `test quality probe` | `kill-check` (reviewer spot-mutates in its worktree; Stryker not run) |
-| `report format` | `docs/overnight-reports/unit-<stem>.md` per the AGENTS.md Unit report template; QA reports `docs/overnight-reports/qa-pr<n>.md` |
-| `qa` | **on for every PR** — Adaptation 5 (see § QA gate recap above); `qa` subagent from `opencode.json` |
-| `external deps` | npm registry (installs); `https://huggingface.co` + `*.hf.co` (model fetch only, SHA-256 verified); local `ffmpeg`. Never other origins at runtime; SECURITY-03 always |
-| `device policy` | Playwright chromium headless via the session's Playwright MCP browser tools; app served by you: `corepack pnpm build && corepack pnpm preview --port <4181+>`; never touch 4173/4174 (owner) or 9222; `browser_close` + kill servers at every workstream end and session end (mandatory close-out) |
-| `review grounding` | `.agent/REVIEW.md` (14 always-check items) + `.agent/AGENTS.md` + `.agent/SPEC-GUIDE.md`; `.ai-dlc/knowledge/{architecture,domain,conventions,design}.md`; unit file + issue body as spec; docs-mcp at pinned versions per `.agent/AGENTS.md` § docs-mcp libraries + `modern-web-guidance`. Known open defects not to re-report: the open issues themselves (they are the work) |
-| `unit exceptions` | W3: pre-authorized `design.md:15` token re-pin to `#9aa2ad` (owner ruling 2026-12-06) — you apply the knowledge edit before build, ledger it. W7: you create the `modern-web-guidance` intent + unit files; pre-authorized `@oddbird/popover-polyfill` addition to `settings.yml approved_dependencies`; Phase 5 + Invoker Commands **deferred** (owner 2026-12-06); the two `.agent/AGENTS.md` doc lines in W7a are yours. All `[MANUAL]` items are owner-morning only, never self-ticked |
-| `review cap` | 3 — shared with QA deficiency rounds (Adaptation 5) |
-| `ledger path` | `docs/overnight-ledger.md` (confirm gitignored in Step 0; append-only; never committed) |
-| `builder_worker` | `local` |
-| `mcp tools` | docs-mcp for every role (verify APIs at pinned versions, cite doc URLs); Playwright MCP = orchestrator + `qa` for live observation/evidence; `pdf-reader`/`paper-search` unused; no puppeteer/arxiv/obsidian |
+| key                  | value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `repo`               | `Zip-Captions/zipscribe`, remote `origin` (SSH), base `develop` (remote default), merge **squash**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `units`              | W1 `ai-dlc/caption-studio-ui/unit-119-error-copy-integrity` → W2 `…/unit-120-transcribe-start-feedback` → W3 `…/unit-121-disabled-contrast-token` → W4 `ai-dlc/styling-and-export/unit-208-overlay-preview-style-sync` → W5 `…/unit-122-zoom-commit-latency` → W6 `…/unit-123-user-guide-discoverability` → W7a–d `ai-dlc/modern-web-guidance/unit-mwg-policy-config`, `…unit-mwg-modern-js`, `…unit-mwg-native-dialogs`, `…unit-mwg-popover-forms`; spec = this plan's workstream section + the linked issue body; unit files created by the orchestrator with numbered `CC-…` ids |
+| `prior state`        | none — no open PRs (verify `gh pr list --state open`); nothing pushed ahead of `develop`; first unit starts at build                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `standing file`      | `.agent/AGENTS.md` (via `opencode.json` `instructions`) — unit exit gate = `knowledge/conventions.md` § Exit gates                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `gates`              | `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build && pnpm check-bundle`, `pnpm test:e2e` (scoped legs per unit + full suite at intent-relevant units), `pnpm verify:unit --from-branch`                                                                                                                                                                                                                                                                                                                                                                                       |
+| `test conventions`   | verbatim from `.agent/overnight-run-config.md` § 2026-10-28 `test conventions` (beside-source vitest, jsdom opt-in, Playwright e2e, no mocking the unit under test, no network in tests, coverage from `settings.yml`)                                                                                                                                                                                                                                                                                                                                                              |
+| `test quality probe` | `kill-check` (reviewer spot-mutates in its worktree; Stryker not run)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `report format`      | `docs/overnight-reports/unit-<stem>.md` per the AGENTS.md Unit report template; QA reports `docs/overnight-reports/qa-pr<n>.md`                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `qa`                 | **on for every PR** — Adaptation 5 (see § QA gate recap above); `qa` subagent from `opencode.json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `external deps`      | npm registry (installs); `https://huggingface.co` + `*.hf.co` (model fetch only, SHA-256 verified); local `ffmpeg`. Never other origins at runtime; SECURITY-03 always                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `device policy`      | Playwright chromium headless via the session's Playwright MCP browser tools; app served by you: `corepack pnpm build && corepack pnpm preview --port <4181+>`; never touch 4173/4174 (owner) or 9222; `browser_close` + kill servers at every workstream end and session end (mandatory close-out)                                                                                                                                                                                                                                                                                  |
+| `review grounding`   | `.agent/REVIEW.md` (14 always-check items) + `.agent/AGENTS.md` + `.agent/SPEC-GUIDE.md`; `.ai-dlc/knowledge/{architecture,domain,conventions,design}.md`; unit file + issue body as spec; docs-mcp at pinned versions per `.agent/AGENTS.md` § docs-mcp libraries + `modern-web-guidance`. Known open defects not to re-report: the open issues themselves (they are the work)                                                                                                                                                                                                     |
+| `unit exceptions`    | W3: pre-authorized `design.md:15` token re-pin to `#9aa2ad` (owner ruling 2026-12-06) — you apply the knowledge edit before build, ledger it. W7: you create the `modern-web-guidance` intent + unit files; pre-authorized `@oddbird/popover-polyfill` addition to `settings.yml approved_dependencies`; Phase 5 + Invoker Commands **deferred** (owner 2026-12-06); the two `.agent/AGENTS.md` doc lines in W7a are yours. All `[MANUAL]` items are owner-morning only, never self-ticked                                                                                          |
+| `review cap`         | 3 — shared with QA deficiency rounds (Adaptation 5)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `ledger path`        | `docs/overnight-ledger.md` (confirm gitignored in Step 0; append-only; never committed)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `builder_worker`     | `local`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `mcp tools`          | docs-mcp for every role (verify APIs at pinned versions, cite doc URLs); Playwright MCP = orchestrator + `qa` for live observation/evidence; `pdf-reader`/`paper-search` unused; no puppeteer/arxiv/obsidian                                                                                                                                                                                                                                                                                                                                                                        |
 
 ## Read first
 
@@ -128,20 +128,21 @@ merge (its report is the merge evidence).
 ### W1 · Error-copy integrity — Closes #65
 
 Unit: `caption-studio-ui/unit-119-error-copy-integrity`. Residuals (2026-12-06 sweep):
+
 - Non-audio `.mp3` drop → raw `UNSUPPORTED_MEDIA` in the status bar: `TOAST_PRIMARY_COPY`
   (`Workbench.tsx:470-473`) lacks keys → raw codes leak to user copy. Same family:
   `UNSUPPORTED_CAPTION`, `UNSUPPORTED_TYPE` (`fixtures/captions/garbage.txt`).
 - Export footer prints internal `snapshot v<epoch>` (`ExportDialog.tsx:232`).
 - `fixtures/audio/speech-2min.m4a` card: "Sample rate —" / "Channels —" (`buildAsset` drops
   container metadata for plain AAC).
-Scope: human copy + next step for every rejection toast (codes allowed in a secondary
-detail line only); never-silent non-audio drop; export footer shows a human version line;
-asset card shows real metadata or an honest "not reported by container" — never a bare `—`.
-Caption-click copy is already green (CC-112.4): don't regress it.
-QA: drop `fixtures/audio/not-audio.mp3`, `fixtures/captions/garbage.txt`, caption+media via
-Choose file… → each produces a worded, actionable toast/alert (screenshot evidence, no raw
-`[A-Z_]{5,}` codes in primary copy); Export footer free of `snapshot v<digits>`; m4a card
-resolves to values or honest copy.
+  Scope: human copy + next step for every rejection toast (codes allowed in a secondary
+  detail line only); never-silent non-audio drop; export footer shows a human version line;
+  asset card shows real metadata or an honest "not reported by container" — never a bare `—`.
+  Caption-click copy is already green (CC-112.4): don't regress it.
+  QA: drop `fixtures/audio/not-audio.mp3`, `fixtures/captions/garbage.txt`, caption+media via
+  Choose file… → each produces a worded, actionable toast/alert (screenshot evidence, no raw
+  `[A-Z_]{5,}` codes in primary copy); Export footer free of `snapshot v<digits>`; m4a card
+  resolves to values or honest copy.
 
 ### W2 · Transcribe Start honesty — Closes #50
 
@@ -275,16 +276,16 @@ guides, don't work from the issue's summary alone.
 - **W7d** `unit-mwg-popover-forms` (Phase 4): ⋯ menu (`PwaChrome.tsx`),
   `TranscribePopover.tsx`, `SpeakerPopover.tsx` → popover API + top layer + light dismiss + arrow-key nav per
   the menu guide; popover is NOT Baseline-2023 → feature-detect `'popover' in
-  HTMLElement.prototype` and conditionally load `@oddbird/popover-polyfill` (you add it to
+HTMLElement.prototype` and conditionally load `@oddbird/popover-polyfill` (you add it to
   `settings.yml approved_dependencies` — pre-authorized, ledger it). Export chip `role=radio`
   groups → native radios styled (or roving tabindex after retrieving the forms guide).
   Tooltips (`Transcript.tsx:996,1008`) → evaluate only, land nothing without a finding.
   Fixes the #62-class behaviours via platform.
-QA (W7c/W7d, hard before merge): open each migrated dialog → focus contained, Esc closes,
-backdrop click per guide, focus returns to opener, `::backdrop` renders; ⋯ menu → arrow-key
-navigation + Esc/outside dismiss; Transcribe popover still functions after W2's changes;
-radio chips keyboard-navigable. Screen-reader `[MANUAL]` legs → UNVERIFIABLE-with-reason +
-morning flag.
+  QA (W7c/W7d, hard before merge): open each migrated dialog → focus contained, Esc closes,
+  backdrop click per guide, focus returns to opener, `::backdrop` renders; ⋯ menu → arrow-key
+  navigation + Esc/outside dismiss; Transcribe popover still functions after W2's changes;
+  radio chips keyboard-navigable. Screen-reader `[MANUAL]` legs → UNVERIFIABLE-with-reason +
+  morning flag.
 
 ## Cross-cutting rules
 

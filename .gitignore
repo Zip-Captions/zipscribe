@@ -25,6 +25,8 @@ reports/
 .night/
 .agent/overnight-run-config.md
 docs/overnight-ledger.md
+# playwright MCP browser-session scratch (page snapshots)
+.playwright-mcp/
 
 # e2e harness bundle (built at build time by scripts/build-harness.ts into the
 # public dir so the single Playwright webServer serves it; not committed)
