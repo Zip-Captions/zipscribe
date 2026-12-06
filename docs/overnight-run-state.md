@@ -1,44 +1,52 @@
 # Overnight run — canonical run state
 
-**Status: COMPLETED** (overnight MVP-remediation run, started 2026-11-27; ladder M1–M6
-fully merged 2026-12-04). The planned ladder is done — every unit merged to `develop` with
-all gates green + its issue closed; develop tip **2621287**. The **MVP validation gate is
-the owner's to close** (this run does not declare it closed). Final summary:
-`docs/overnight-run-summary-2026-12-04.md`. Everything below the FINAL block is
-informational history (per `.agent/AGENTS.md` § Session start / resume — COMPLETED ⇒
-informational only).
-
-This is the canonical handoff file wired into `.agent/AGENTS.md` § Session start / resume
-protocol. A new session needs only the words "resume where we left off" — the protocol
-section sends it here. Last updated: 2026-12-06 (COMPLETED + QA verification sweep — see
-FINAL and QA VERIFICATION SWEEP blocks below). The acting orchestrator
-MUST rewrite this file (and append the ledger) before parking/ending a session, and flip
-Status to COMPLETED/DORMANT when the run truly ends.
+**Status: ACTIVE** — QA-backlog sweep run, kicked off 2026-12-06 ~18:55 local
+(23:55 UTC). The plan is **`docs/ops/overnight-plan-2026-12-06.md`** (authoritative for
+sequencing/[RULING]s — do not re-decide them); run config:
+`.agent/overnight-run-config.md` (gitignored, written at kickoff from the plan's
+pre-answered table). **First run with the `QA_PASSED` gate**
+(`.agent/overnight-pipeline.md` Adaptation 5): no PR merges without reviewer APPROVE +
+QA pass + CI green; no issue closed before its PR is MERGED. The acting orchestrator MUST
+rewrite this file (and append the ledger) before parking/ending a session, and flip Status
+to COMPLETED when the run truly ends. Last updated: 2026-12-06T23:58Z (kickoff + Step 0
+preflight). Live trail: `docs/overnight-ledger.md` (gitignored).
 
 Purpose: single file to resume the remaining plan after any reboot/crash/session swap.
-Read this FIRST, then the plan named by the PENDING RUN block if present — otherwise the
-last active plan (currently `docs/ops/overnight-plan-2026-11-27.md` for the completed
-ladder; authoritative sequencing, do not re-decide its [RULING]s) — and the tail of
-`docs/overnight-ledger.md`.
+Read this FIRST, then the active plan below, then the tail of `docs/overnight-ledger.md`.
+A one-line prompt like "resume where we left off" must be enough: this file + the
+`.agent/AGENTS.md` § Session start / resume protocol carry everything.
 
-FALLBACK: if this file is missing from your checkout (PR #85 not merged yet and you are
-on a develop-based branch), read the identical-content backup
-`.night/RUNSTATE-2026-11-29.md` (gitignored scratch — survives branch switches). A
-one-line user prompt like "resume our planned work" must be enough: this file + the
-AGENTS.md § Session start / resume protocol carry everything.
+## RUN IN FLIGHT — QA-backlog sweep (kicked off 2026-12-06T23:57Z)
 
-## PENDING RUN — queued 2026-12-06 (QA-backlog sweep) — ACTIVE ON REQUEST
+- develop tip at kickoff: **f86f7b6**; no open PRs at kickoff; nothing pushed ahead.
+- Workstream order (load-bearing — W2 before W6; W1 before W7c; W7a before W7b–d):
+  W1 `unit-119-error-copy-integrity` (#65) → W2 `unit-120-transcribe-start-feedback`
+  (#50) → W3 `unit-121-disabled-contrast-token` (#102; pre-authorized `design.md:15`
+  re-pin to `#9aa2ad`, owner ruling 2026-12-06) → W4
+  `unit-208-overlay-preview-style-sync` (#56) → W5 `unit-122-zoom-commit-latency` (#95)
+  → W6 `unit-123-user-guide-discoverability` (#49) → W7a–d `modern-web-guidance` units
+  (#90; individually skippable after ~04:00 local — ledger any skip).
+- Per-unit loop: orchestrator authors the unit file (numbered `CC-…` ids) on
+  `ai-dlc/<intent-slug>/<unit-stem>` from develop → test-author (TESTS_RED) → builder
+  (BUILD_VERIFIED) → adversary (AUDIT_CLEAN) → PR (`Closes #n`) → review loop (cap 3,
+  shared with QA deficiency rounds) → **QA loop** (fresh `qa` spawn on a preview build,
+  port 4181+; PASS/FAIL/UNVERIFIABLE per criterion with evidence; report
+  `docs/overnight-reports/qa-pr<n>.md`) → CI_GREEN → squash-merge → close the issue with
+  the QA verdict summary.
+- Per-issue residuals are already characterized (file:line) in the QA VERIFICATION SWEEP
+  block below and the issue bodies — build on them, do not re-discover.
+- Device/server state at kickoff: none started. Mandatory close-out: `browser_close` +
+  kill every preview server at each workstream end and session end; never touch
+  4173/4174/9222.
 
-The COMPLETED status above covers the MVP-remediation ladder (ended 2026-12-04). A bare
-**"run the overnight pipeline"** prompt (or "start the queued overnight run") in a fresh
-session with the **`overnight`** primary agent is the **kickoff** of the queued run: read
-`.agent/AGENTS.md` → `.agent/overnight-pipeline.md`, then execute
-`docs/ops/overnight-plan-2026-12-06.md` per its **§ Kickoff contract** (workstreams W1–W7
-= all seven currently-open issues: #65 #50 #102 #56 #95 #49 #90; unit stems
-unit-119/120/121/122/123, styling-and-export unit-208, new `modern-web-guidance` intent).
-Do **not** re-ask anything at kickoff — the plan's pre-answered run-config table answers
-every key; the `question` tool is denied anyway. On kickoff, rewrite this file's Status to
-ACTIVE and keep the contract (rewrite before parking/ending).
+## PRIOR RUN — MVP-remediation ladder (COMPLETED 2026-12-04)
+
+The COMPLETED status below covers the MVP-remediation ladder (started 2026-11-27; M1–M6
+fully merged 2026-12-04; develop tip 2621287 at ladder end). The **MVP validation gate is
+the owner's to close** (that run did not declare it closed). Final summary:
+`docs/overnight-run-summary-2026-12-04.md`. Everything below this line is informational
+history (per `.agent/AGENTS.md` § Session start / resume — COMPLETED ⇒ informational
+only), kept because the QA sweep residuals below are this run's input.
 
 ## FINAL — COMPLETED (2026-12-04)
 
