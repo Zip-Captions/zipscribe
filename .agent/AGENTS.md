@@ -99,7 +99,7 @@ pnpm verify:unit --from-branch    # every untagged CC-ID has a passing test → 
 
 Setup (not gates): `pnpm fixtures`, `pnpm models:fetch`. Release only: `pnpm qualify` on reference hardware.
 
-A unit is done when it meets the **unit exit gate** in `knowledge/conventions.md` § Exit gates — Completion Criteria proven **and** every gate green. CI (`.github/workflows/ci.yml`) enforces these gates on every PR.
+A unit is done when it meets the **unit exit gate** in `knowledge/conventions.md` § Exit gates — Completion Criteria proven **and** every gate green. CI (`.github/workflows/ci.yml`) enforces these gates on every PR that touches code; docs-only PRs (all changed files under `docs/` or `*.md`) skip CI via `paths-ignore` — no checks appear, and they merge on review/QA alone (owner directive 2026-12-06).
 
 ## QA verification gate (`QA_PASSED`, every PR)
 
