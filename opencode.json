@@ -26,14 +26,6 @@
     "question": "allow"
   },
   "mcp": {
-    "playwright": {
-      "type": "remote",
-      "url": "http://192.168.1.13:8931/mcp",
-      "enabled": true
-    },
-    "puppeteer": {
-      "enabled": true
-    },
     "pdf-reader": {
       "enabled": true
     },
@@ -182,6 +174,42 @@
         },
         "task": "deny",
         "question": "deny"
+      }
+    },
+    "qa": {
+      "description": "Pipeline QA subagent: verifies the PR's acceptance criteria against the running app with observed evidence; per-criterion PASS/FAIL/UNVERIFIABLE + verdict. Read-only toward repo and GitHub.",
+      "mode": "subagent",
+      "model": "ollama/qwen3.5:9b",
+      "temperature": 0.1,
+      "permission": {
+        "edit": {
+          ".night/**": "allow",
+          "docs/overnight-reports/**": "allow",
+          "*": "deny"
+        },
+        "task": "deny",
+        "question": "deny",
+        "external_directory": {
+          "*": "deny"
+        },
+        "bash": {
+          "*": "allow",
+          "git worktree add /tmp/**": "deny",
+          "mkdir /tmp/**": "deny",
+          "cp * /tmp/**": "deny",
+          "mv * /tmp/**": "deny",
+          "touch /tmp/**": "deny",
+          "git push*": "deny",
+          "git commit*": "deny",
+          "gh pr merge*": "deny",
+          "gh pr comment*": "deny",
+          "gh pr review*": "deny",
+          "gh pr create*": "deny",
+          "gh issue close*": "deny",
+          "gh issue comment*": "deny",
+          "gh api -X POST*": "deny",
+          "gh api -X PATCH*": "deny"
+        }
       }
     }
   }

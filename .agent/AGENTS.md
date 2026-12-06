@@ -1,18 +1,23 @@
 # Zipscribe — Agent Instructions (orchestrator + sub-agents)
 
-Permanent instructions for any agent working in this repo (Claude Code via `.claude/CLAUDE.md`, opencode via `opencode.json` → `instructions`, and every pipeline subagent — builder, test-author, adversary, fixer, reviewer). All agent-facing docs live in `.agent/`; AI-DLC workflow state lives in `.ai-dlc/`. Your job is usually one **unit**: make its Completion Criteria true with all quality gates green, then report.
+Permanent instructions for any agent working in this repo (Claude Code via `.claude/CLAUDE.md`, opencode via `opencode.json` → `instructions`, and every pipeline subagent — builder, test-author, adversary, fixer, reviewer, qa). All agent-facing docs live in `.agent/`; AI-DLC workflow state lives in `.ai-dlc/`. Your job is usually one **unit**: make its Completion Criteria true with all quality gates green, then report.
 
 **This project's Baseline target is Baseline 2023.** (Declared per `.agent/AGENTS.md` § Modern Web Guidance, owner-confirmed 2026-12-02; rationale in `settings.yml`: reference hardware Chrome ≥ 130, built-in Translator needs Chrome 138+/Edge 148+, React 19 / Tailwind 4 / Vite 7.) Use it for modern-vs-fallback decisions: native `<dialog>`/`showModal()` (Baseline 2022 — inert page, focus containment, `::backdrop`, native Esc, focus-return) is available and is the **preferred** mechanism over hand-rolled `role="dialog"`/`aria-modal`/focus-trap/`inert`-toggling/`Esc`-handler; the `popover` API (Baseline 2025-01-27) is **not** in-scope → feature-detect and use the documented `@oddbird/popover-polyfill` (feature-gated) or a `<dialog>`-based light-dismiss where popover would otherwise be used. WebKit/Safari is the second-tier test target (`test_e2e: webkit` view/export tier).
 
 ## Session start / resume protocol (read this before anything else)
 
-If the user asks you to **resume / continue the overnight run** (in any wording), or if
-`docs/overnight-run-state.md` exists and its "Status" line says ACTIVE:
+If the user asks you to **run / resume / continue the overnight run** in any wording —
+including the bare kickoff prompt **"run the overnight pipeline"** — or if
+`docs/overnight-run-state.md` exists and its "Status" line says ACTIVE **or it carries a
+PENDING RUN block**:
 
 1. Read `docs/overnight-run-state.md` — the canonical, self-updating handoff (current
    snapshot, exact next steps, standing rules recap, env notes). It is the source of
    truth for where the run stands; verify its claims against git/GitHub before acting
-   (`git fetch`, `gh pr list --state open`, `gh pr checks <n>`).
+   (`git fetch`, `gh pr list --state open`, `gh pr checks <n>`). If it carries a
+   **PENDING RUN** block, that block is the kickoff binding: load the
+   `overnight-pipeline` skill and execute the plan it names per that plan's
+   **Kickoff contract** — no kickoff questions, every key is pre-answered there.
 2. Read the tail of `docs/overnight-ledger.md` for the last recorded actions.
 3. Execute the run-state's "Immediate next steps" in order (the plan
    `docs/ops/overnight-plan-2026-11-27.md` stays authoritative for sequencing/[RULING]s).
@@ -21,7 +26,8 @@ If the user asks you to **resume / continue the overnight run** (in any wording)
    any change) so the next session resumes from disk alone. Never ask the user to
    restate run context — it all lives in the repo.
 
-If the Status line says COMPLETED/DORMANT, this section is informational only.
+If the Status line says COMPLETED/DORMANT, this section is informational only — except a
+**PENDING RUN** block, which stays binding until its queued plan is kicked off.
 
 ## Working-directory boundary (hard rule, no exceptions)
 
@@ -94,6 +100,16 @@ pnpm verify:unit --from-branch    # every untagged CC-ID has a passing test → 
 Setup (not gates): `pnpm fixtures`, `pnpm models:fetch`. Release only: `pnpm qualify` on reference hardware.
 
 A unit is done when it meets the **unit exit gate** in `knowledge/conventions.md` § Exit gates — Completion Criteria proven **and** every gate green. CI (`.github/workflows/ci.yml`) enforces these gates on every PR.
+
+## QA verification gate (`QA_PASSED`, every PR)
+
+Merging is gated on a behavioural QA pass, not just on the code gates. After the reviewer returns APPROVE and before merge, the orchestrator spawns an independent **`qa` subagent** (per `.agent/overnight-pipeline.md` Adaptation 5) that observes the **running app** (preview build + browser per the run's device policy) and returns a verdict per acceptance criterion — **PASS / FAIL / UNVERIFIABLE, each with observed evidence** — covering the unit's UI-visible and `[MANUAL]` `CC-…` criteria, or the issue's acceptance criteria for issue-derived PRs. Rules:
+
+- A criterion is PASS only if directly observed; no evidence, no pass. QA never judges from code reading alone.
+- Any **FAIL** is a deficiency → the fixer addresses the findings verbatim, the review loop re-runs, then QA re-runs — until QA approves. QA rounds count against the same `<cfg:review cap>` as review rounds; the cap reached with FAILs standing is a hard blocker (morning adjudication), never another silent round.
+- **UNVERIFIABLE** is a ledger entry and morning flag, not a deficiency.
+- A PR merges only with `REVIEW_PASSED` + `QA_PASSED` + `CI_GREEN`; the linked issue closes only after the merge, with the QA verdict summary in the close comment.
+- QA is read-only toward repo and GitHub (evidence under `.night/qa/`, report at `docs/overnight-reports/qa-pr<n>.md`); the orchestrator posts the report, commits it, and closes the issue.
 
 ## Unit report (return this when you finish or stop)
 

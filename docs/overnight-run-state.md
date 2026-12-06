@@ -10,19 +10,35 @@ informational only).
 
 This is the canonical handoff file wired into `.agent/AGENTS.md` § Session start / resume
 protocol. A new session needs only the words "resume where we left off" — the protocol
-section sends it here. Last updated: 2026-12-04 (COMPLETED — see FINAL block below). The acting orchestrator
+section sends it here. Last updated: 2026-12-06 (COMPLETED + QA verification sweep — see
+FINAL and QA VERIFICATION SWEEP blocks below). The acting orchestrator
 MUST rewrite this file (and append the ledger) before parking/ending a session, and flip
 Status to COMPLETED/DORMANT when the run truly ends.
 
 Purpose: single file to resume the remaining plan after any reboot/crash/session swap.
-Read this FIRST, then `docs/ops/overnight-plan-2026-11-27.md` (authoritative sequencing;
-do not re-decide its [RULING]s) and the tail of `docs/overnight-ledger.md`.
+Read this FIRST, then the plan named by the PENDING RUN block if present — otherwise the
+last active plan (currently `docs/ops/overnight-plan-2026-11-27.md` for the completed
+ladder; authoritative sequencing, do not re-decide its [RULING]s) — and the tail of
+`docs/overnight-ledger.md`.
 
 FALLBACK: if this file is missing from your checkout (PR #85 not merged yet and you are
 on a develop-based branch), read the identical-content backup
 `.night/RUNSTATE-2026-11-29.md` (gitignored scratch — survives branch switches). A
 one-line user prompt like "resume our planned work" must be enough: this file + the
 AGENTS.md § Session start / resume protocol carry everything.
+
+## PENDING RUN — queued 2026-12-06 (QA-backlog sweep) — ACTIVE ON REQUEST
+
+The COMPLETED status above covers the MVP-remediation ladder (ended 2026-12-04). A bare
+**"run the overnight pipeline"** prompt (or "start the queued overnight run") in a fresh
+session with the **`overnight`** primary agent is the **kickoff** of the queued run: read
+`.agent/AGENTS.md` → `.agent/overnight-pipeline.md`, then execute
+`docs/ops/overnight-plan-2026-12-06.md` per its **§ Kickoff contract** (workstreams W1–W7
+= all seven currently-open issues: #65 #50 #102 #56 #95 #49 #90; unit stems
+unit-119/120/121/122/123, styling-and-export unit-208, new `modern-web-guidance` intent).
+Do **not** re-ask anything at kickoff — the plan's pre-answered run-config table answers
+every key; the `question` tool is denied anyway. On kickoff, rewrite this file's Status to
+ACTIVE and keep the contract (rewrite before parking/ending).
 
 ## FINAL — COMPLETED (2026-12-04)
 
@@ -40,12 +56,45 @@ frozen-anchor base-equality leg (shallow-CI partial-checkout tolerance) and the 
 e2e titles (re-parented to lead with their CC-ID so `junit-trust` credits them). Both were
 correctness-of-harness fixes; no assertion/threshold was weakened.
 
+## QA VERIFICATION SWEEP (2026-12-06) — pipeline-open issues re-verified on develop `a515fb6`
+
+Owner-requested QA pass (scoped subagents + fresh L5 runs + live measurements on a
+preview build, port 4181; artifacts `.night/qa/`). Outcomes, all recorded as issue
+comments:
+
+- **#48 CLOSED** — row clamp/expand model verified in source + non-vacuity-audited
+  rect-measurement specs + L5 green (row-layout CC-110.1–.3, streaming-spill).
+- **#52 CLOSED** — collapsed QC posture with TRUE-count badge (`Transcript.tsx:274/930/1065`,
+  `checkCaptions` memo `:323`), speaker chip only ≥2 speakers (`:472`, CC-110.7 both
+  branches), single surface (`Workbench.tsx:1665`). L5 green.
+- **#50 stays OPEN** — reqs 1–3 re-verified (≤2 s WORKER_BOOT surfacing
+  `engine-port.ts:148-152`→`jobs.ts:962-981`; stale-SW confirmed-reload self-heal
+  `Workbench.tsx:1238`→`use-sw-update.ts`; phantom filter `TranscribePopover.tsx:56`).
+  Residues precisely characterized: silent 0-rows completion (`Workbench.tsx:809`) and
+  popover-stays-open on Start (`TranscribePopover.tsx:160` — only Esc/outside-close).
+- **#65 stays OPEN** — caption-click human copy green (CC-112.4). Live: non-audio .mp3
+  drop now surfaces `failed · UNSUPPORTED_MEDIA` in the status bar (no longer silent)
+  but as a RAW CODE — `TOAST_PRIMARY_COPY` (`Workbench.tsx:470-473`) lacks the key;
+  Export footer still prints raw `snapshot v<epoch>` (`ExportDialog.tsx:232`);
+  `speech-2min.m4a` still "Sample rate —" / "Channels —" (`buildAsset` drops them).
+- **#56 stays OPEN — NOT LANDED** — live repro holds: bg-box on/off via real UI click →
+  caption-canvas pixel-identical; ⌘\ is the documented no-op
+  (`useEditorCommands.ts:10-12`). Preview never repaints from the style slice. Fix +
+  preset-distinctness L5 leg specified on the issue.
+- **#102 stays OPEN — NOT FIXED** — re-measured 2.73:1 disabled header buttons
+  (`--text-disabled #5c6470` on `#1c2027`, `workbench.css:27`). Fix collides with the
+  frozen token contract (`knowledge/design.md:15`) → CONTRACT CHANGE for the owner.
+- **#49 stays OPEN — untouched** — no user-guide doc exists; closest docs still mismatch
+  the rendered UI. Suggested `docs/user-guide.md` generated via the UX-walk harness (#67).
+
+Not swept (owner-gated backlog per COMPLETED plan): #90 / #95 / #75.
+
 **No open PRs. No remaining ladder work.** The MVP validation gate is owner-owned; see
 `docs/overnight-run-summary-2026-12-04.md` "Recommended owner steps" (real-Chrome
 NVDA/VoiceOver CC-117.9, full `verify:intent` + per-journey UX-walk spot-check on reference
-hardware via `pnpm qualify`, re-sweep #48/#52/#50/#56). Remaining open issues (#48/#52/#65/
-#50/#56/#49 + #90/#95/#75) are owner-re-sweep / partial / out-of-ladder / backlog — not
-un-finished ladder units.
+hardware via `pnpm qualify`). As of the 2026-12-06 QA sweep above: **#48/#52 CLOSED**;
+#65/#50/#56/#49 open with precisely characterized residuals (small UI/doc fixes, not
+un-finished ladder units); #90/#95/#75 owner-gated backlog.
 
 ## PRIOR CURRENT (2026-12-03 ~01:30) — superseded
 
