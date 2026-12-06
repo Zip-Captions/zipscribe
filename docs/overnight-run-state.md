@@ -16,14 +16,29 @@ MUST rewrite this file (and append the ledger) before parking/ending a session, 
 Status to COMPLETED/DORMANT when the run truly ends.
 
 Purpose: single file to resume the remaining plan after any reboot/crash/session swap.
-Read this FIRST, then `docs/ops/overnight-plan-2026-11-27.md` (authoritative sequencing;
-do not re-decide its [RULING]s) and the tail of `docs/overnight-ledger.md`.
+Read this FIRST, then the plan named by the PENDING RUN block if present — otherwise the
+last active plan (currently `docs/ops/overnight-plan-2026-11-27.md` for the completed
+ladder; authoritative sequencing, do not re-decide its [RULING]s) — and the tail of
+`docs/overnight-ledger.md`.
 
 FALLBACK: if this file is missing from your checkout (PR #85 not merged yet and you are
 on a develop-based branch), read the identical-content backup
 `.night/RUNSTATE-2026-11-29.md` (gitignored scratch — survives branch switches). A
 one-line user prompt like "resume our planned work" must be enough: this file + the
 AGENTS.md § Session start / resume protocol carry everything.
+
+## PENDING RUN — queued 2026-12-06 (QA-backlog sweep) — ACTIVE ON REQUEST
+
+The COMPLETED status above covers the MVP-remediation ladder (ended 2026-12-04). A bare
+**"run the overnight pipeline"** prompt (or "start the queued overnight run") in a fresh
+session with the **`overnight`** primary agent is the **kickoff** of the queued run: read
+`.agent/AGENTS.md` → `.agent/overnight-pipeline.md`, then execute
+`docs/ops/overnight-plan-2026-12-06.md` per its **§ Kickoff contract** (workstreams W1–W7
+= all seven currently-open issues: #65 #50 #102 #56 #95 #49 #90; unit stems
+unit-119/120/121/122/123, styling-and-export unit-208, new `modern-web-guidance` intent).
+Do **not** re-ask anything at kickoff — the plan's pre-answered run-config table answers
+every key; the `question` tool is denied anyway. On kickoff, rewrite this file's Status to
+ACTIVE and keep the contract (rewrite before parking/ending).
 
 ## FINAL — COMPLETED (2026-12-04)
 
