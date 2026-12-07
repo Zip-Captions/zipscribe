@@ -67,7 +67,7 @@ describe('CC-107.8: audio-project UI', () => {
     await mountWorkbench({ project: { asset: audioAsset({ sampleRate: undefined, channels: undefined }), captionImport: CANNED_IMPORT_RESULT } })
     await openMediaTab()
     const card = await screen.findByTestId('media-asset-card')
-    expect(card.textContent ?? '', 'still no crash, em-dash fallback').toContain('—')
+    expect(card.textContent ?? '', 'still no crash — the rows carry the honest "Not reported by container" copy (unit-119 [RULING] 2 faithful replacement)').toContain('Not reported by container')
   })
 
   test('CC-107.8: the video card still shows Resolution/fps (the audio condition did not flip)', async () => {
