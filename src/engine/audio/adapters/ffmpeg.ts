@@ -268,6 +268,11 @@ function buildOpened(entry: FfmpegConversion, reason: FfmpegOpenReason): FfmpegO
     trackCount: 1,
     audioTrackCount: 1,
     canDecodeAudio: false,
+    // unit-119 (FR-119.4): the transcode entry's geometry already in scope
+    // rides the probe — `buildAsset` propagates it into the asset (the card
+    // renders the real values, never a silently-dropped field).
+    sampleRate,
+    channels,
   }
   return { source, path: 'ffmpeg', probe }
 }

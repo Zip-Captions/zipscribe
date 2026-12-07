@@ -118,6 +118,12 @@ export async function openMediabunny(file: Blob, options: OpenOptions = {}): Pro
     }
     return options.openFfmpeg(file, reason)
   }
+  // unit-119 (FR-119.4): the audio geometry the adapter ALREADY awaits for
+  // the track also rides the probe — `buildAsset` propagates it into the
+  // asset and the media card renders the container's real values (never a
+  // silently-dropped field).
+  const sampleRate = await audioTrack.getSampleRate()
+  const numberOfChannels = await audioTrack.getNumberOfChannels()
   const probe: DecodeProbe = {
     container,
     duration,
@@ -129,12 +135,14 @@ export async function openMediabunny(file: Blob, options: OpenOptions = {}): Pro
     trackCount: (await input.getTracks()).length,
     audioTrackCount: (await input.getAudioTracks()).length,
     canDecodeAudio: decodable,
+    sampleRate,
+    channels: numberOfChannels,
   }
   const track: AudioTrackLike = {
     number: 0,
     codec: audioCodec,
-    sampleRate: await audioTrack.getSampleRate(),
-    numberOfChannels: await audioTrack.getNumberOfChannels(),
+    sampleRate,
+    numberOfChannels,
     canDecode: () => decodable,
   }
   const source: MediaSourceLike = {

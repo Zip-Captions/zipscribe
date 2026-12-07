@@ -51,6 +51,17 @@ export interface DecodeProbe {
   trackCount: number
   audioTrackCount: number
   canDecodeAudio: boolean
+  /** unit-119 (FR-119.4, additive/OPTIONAL): the container-reported audio
+   * geometry when the probe knows it. `buildAsset` propagates both into the
+   * PRE-EXISTING optional `MediaAsset.sampleRate?/channels?` (no contract
+   * change); a probe that genuinely lacks them leaves the asset fields
+   * undefined — the card's honest "Not reported by container" path
+   * (CC-119.6). Optional is load-bearing: the frozen full-literal probe
+   * construction sites (decode-internals/handle-playback-request/decode/
+   * worker-bridge-adversarial/mediabunny tests, unit04-api-contract.d.ts,
+   * the e2e harness mirror) must keep compiling untouched. */
+  sampleRate?: number
+  channels?: number
 }
 
 export type DecodePath = 'webcodecs' | 'ffmpeg'
@@ -171,6 +182,12 @@ function buildAsset(name: string, probe: DecodeProbe, fingerprint: MediaFingerpr
     width: isVideo ? probe.width : 0,
     height: isVideo ? probe.height : 0,
     fps: isVideo ? probe.fps : 0,
+    // unit-119 (FR-119.4): propagate the probe's audio metadata into the
+    // asset — never silently dropped (the m4a card showed a bare em-dash for
+    // a real AAC file). Absent probe metadata stays undefined (the card's
+    // honest fallback path).
+    sampleRate: probe.sampleRate,
+    channels: probe.channels,
     fingerprint,
   }
 }
