@@ -28,6 +28,11 @@ export interface MountOptions {
    *  fake model cache and a minimal persistence-deps double — the ⋯ menu needs
    *  it; the panel itself only mounts on demand. */
   pwa?: boolean
+  /** unit-119 (ADDITIVE, CC-119.3 family audit): the FR-106.6 project-envelope
+   *  hook (intake.ts `importProjectFile`). Tests that drive the IMPORT_INVALID
+   *  rejection path inject a rejecting hook; ABSENT keeps the frozen caption
+   *  path byte-identically untouched (every pre-unit-119 caller). */
+  importProjectFile?: (json: string) => Promise<string>
 }
 
 export interface MountedShell {
@@ -49,7 +54,15 @@ export async function mountWorkbench(options: MountOptions = {}): Promise<Mounte
   const project = createProjectStore({ clock: createFakeClock(1_730_000_000_000) })
   const { service } = createFakeImportService()
   const importService = options.importService ?? service
-  const intake = createIntakeService({ engine, jobs, project, importService })
+  const intake = createIntakeService({
+    engine,
+    jobs,
+    project,
+    importService,
+    // unit-119 (additive): the hook only exists when a test injects it —
+    // absent stays the frozen caption path (intake.ts `!== undefined` gate).
+    ...(options.importProjectFile !== undefined ? { importProjectFile: options.importProjectFile } : {}),
+  })
   if (options.project) project.createProject(options.project.asset ?? MEDIA_ASSET, options.project.captionImport)
   const persistenceDeps = {
     clock: createFakeClock(1_730_000_000_000),
