@@ -53,10 +53,7 @@ function clip(): File {
 }
 
 function decodeWithProbe(probe: ProbeWithMeta, sampleRate: number, chanCount: number, jobId: string, events: MediaWorkerEvent[]) {
-  return decodeAudio(
-    { jobId, file: clip(), ports: [channel().port2] },
-    { open: () => Promise.resolve({ source: scriptedSource(sampleRate, chanCount), path: 'webcodecs', probe }), emit: (event) => events.push(event) },
-  )
+  return decodeAudio({ jobId, file: clip(), ports: [channel().port2] }, { open: () => Promise.resolve({ source: scriptedSource(sampleRate, chanCount), path: 'webcodecs', probe }), emit: (event) => events.push(event) })
 }
 
 describe('CC-119.5: buildAsset propagates the probe audio metadata into the asset', () => {
