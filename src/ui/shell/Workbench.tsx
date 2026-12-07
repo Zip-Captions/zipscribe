@@ -1068,8 +1068,27 @@ export function Workbench(props: WorkbenchProps): ReactNode {
   // flight the effect QUEUES the code; runIntake's flushSync merges the
   // queue with the classification rejections (null branch keeps its frozen
   // re-arm semantics — a clean flight with nothing queued still clears).
-  const intakeInFlightRef = useRef(false)
-  const probeToastQueueRef = useRef<string[]>([])
+  // unit-119 F1 (#65, AUDIT_DIRTY): the queue is scoped PER FLIGHT — a
+  // second drop during a suspended flight (a slow large-caption import)
+  // used to let the later-completing flight's ABSOLUTE setToastCodes evict
+  // the codes an earlier flight already announced. Each flight owns a
+  // monotonic token; a code landing during ANY flight queues under the
+  // MOST RECENTLY STARTED in-flight token, and each flight's flushSync
+  // drains ONLY its own queue — so no flight ever announces another
+  // flight's codes, and the outcome flushSync MERGES its own codes into
+  // the visible toast (RULING 1 merge-never-steal) instead of replacing
+  // it. Single-flight behavior is byte-identical: the stack holds one
+  // entry, the queue is that flight's own, and the frozen CC-109.2
+  // ordering (a synchronous probe reply during handleFiles beats the
+  // outcome flushSync; the queue drains exactly once) is preserved.
+  const intakeFlightSeqRef = useRef(0)
+  // In-flight flight tokens in start order — the LAST entry is the
+  // attribution target for a landing code. A flight pops ONLY its own
+  // token, so when a later-started flight completes first, attribution
+  // reverts to the earlier flight still suspended: a code can never be
+  // stranded under a completed flight's queue.
+  const intakeFlightStackRef = useRef<number[]>([])
+  const probeToastQueuesRef = useRef<Map<number, string[]>>(new Map())
   useEffect(() => {
     if (jobErrorCode === null) {
       lastJobToastRef.current = null
@@ -1080,8 +1099,10 @@ export function Workbench(props: WorkbenchProps): ReactNode {
     const offlineFastFail = jobErrorCode === 'NETWORK'
     if (!orphanOrProbe && !offlineFastFail) return
     lastJobToastRef.current = jobErrorCode
-    if (intakeInFlightRef.current) {
-      probeToastQueueRef.current.push(jobErrorCode)
+    const token = intakeFlightStackRef.current.at(-1)
+    if (token !== undefined) {
+      const queue = probeToastQueuesRef.current.get(token) ?? []
+      probeToastQueuesRef.current.set(token, [...queue, jobErrorCode])
       return
     }
     setToastCodes((current) => (current === null ? [jobErrorCode] : current.includes(jobErrorCode) ? current : [...current, jobErrorCode]))
@@ -1167,37 +1188,62 @@ export function Workbench(props: WorkbenchProps): ReactNode {
   // rejections as reason CODES, the latest import as the report. flushSync so
   // the DOM settles before awaiting callers resume (same contract as
   // useSnapshot's store binding).
-  // unit-119 (FR-119.1): the in-flight flag lets the job-error effect queue
+  // unit-119 (FR-119.1): the in-flight queue lets the job-error effect hold
   // codes that land DURING handleFiles (a synchronous probe reply beats this
   // outcome flushSync); the flushSync merges the queue with the
   // classification rejections — a second rejection MERGES into the visible
   // toast, never steals it ([RULING] 1; the frozen CC-109.2 parity leg guards
   // exactly this ordering). The null branch keeps its frozen re-arm
   // semantics: a clean flight with nothing queued still clears the toast.
+  // unit-119 F1 (#65): the queue is PER FLIGHT (token below) and the
+  // outcome merge is additive — overlapping flights never evict an
+  // announced code (see the effect's queue comment above).
   async function runIntake(files: readonly File[]): Promise<void> {
-    intakeInFlightRef.current = true
+    intakeFlightSeqRef.current += 1
+    const token = intakeFlightSeqRef.current
+    intakeFlightStackRef.current.push(token)
+    probeToastQueuesRef.current.set(token, [])
     try {
       const outcome = await intake.handleFiles(files)
       flushSync(() => {
-        const queued = probeToastQueueRef.current
-        probeToastQueueRef.current = []
+        // Per-flight drain: ONLY this flight's queued codes — an
+        // overlapping flight's queue is drained at ITS OWN flushSync.
+        const queued = probeToastQueuesRef.current.get(token) ?? []
+        probeToastQueuesRef.current.delete(token)
         const rejected = [...new Set(outcome.rejected.map((entry) => entry.reason))]
         const codes = rejected.length > 0 ? [...new Set([...rejected, ...queued])] : queued
-        setToastCodes(codes.length > 0 ? codes : null)
+        // Merge-never-steal (RULING 1, unit-119 F1): this flight's codes
+        // MERGE into the visible toast — a later-completing flight can
+        // never evict codes an earlier flight (or a late orphan error)
+        // already announced. The FROZEN clean-flight semantics are
+        // preserved: a flight with nothing of its own (no rejections,
+        // nothing queued) still clears the toast (the null branch).
+        setToastCodes((current) => {
+          if (codes.length === 0) return null
+          if (current === null) return codes
+          const merged = [...current]
+          for (const code of codes) {
+            if (!merged.includes(code)) merged.push(code)
+          }
+          return merged
+        })
         setImportReport(outcome.importedCaptions.at(-1)?.report ?? null)
       })
     } catch {
       // IN.9 (adversary adjudication, CC-101.2): a rejecting intake (seam or
       // engine) is announced honestly at the UI boundary — mirror of
       // loadSample's catch — and never escapes as an unhandled rejection.
-      // The queue is drained (a queued code's surface stays the frozen
-      // status-bar `job-error`; it never leaks into a later flight).
-      probeToastQueueRef.current = []
+      // The flight's OWN queue is drained (a queued code's surface stays
+      // the frozen status-bar `job-error`; it never leaks into a later
+      // flight).
+      probeToastQueuesRef.current.delete(token)
       flushSync(() => {
         setToastCodes(['INTAKE_FAILED'])
       })
     } finally {
-      intakeInFlightRef.current = false
+      // Pop ONLY this flight's token — an overlapping flight keeps its
+      // own attribution (and its own queue) until IT completes.
+      intakeFlightStackRef.current = intakeFlightStackRef.current.filter((entry) => entry !== token)
     }
   }
 
