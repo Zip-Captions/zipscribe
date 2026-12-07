@@ -8,13 +8,94 @@ pre-answered table). **First run with the `QA_PASSED` gate**
 (`.agent/overnight-pipeline.md` Adaptation 5): no PR merges without reviewer APPROVE +
 QA pass + CI green; no issue closed before its PR is MERGED. The acting orchestrator MUST
 rewrite this file (and append the ledger) before parking/ending a session, and flip Status
-to COMPLETED when the run truly ends. Last updated: 2026-12-06T23:58Z (kickoff + Step 0
-preflight). Live trail: `docs/overnight-ledger.md` (gitignored).
+to COMPLETED when the run truly ends. Last updated: 2026-12-07T20:09Z (parked for host
+restart — W1 paused at PR #107; see CURRENT STATE below). Live trail:
+`docs/overnight-ledger.md` (gitignored).
 
 Purpose: single file to resume the remaining plan after any reboot/crash/session swap.
 Read this FIRST, then the active plan below, then the tail of `docs/overnight-ledger.md`.
 A one-line prompt like "resume where we left off" must be enough: this file + the
 `.agent/AGENTS.md` § Session start / resume protocol carry everything.
+
+## CURRENT STATE — parked for host restart (2026-12-07T20:09Z)
+
+**W1 (`unit-119-error-copy-integrity`, PR #107 → closes #65) is PAUSED mid-flight — NOT
+merged.** Branch `ai-dlc/caption-studio-ui/unit-119-error-copy-integrity`, head **9a1d3ad**
+(pushed; PR #107 open against develop `6c6234d`). At park the main checkout was switched to
+`develop` so this file reads current on resume; W1 continues by checking the unit branch back
+out (step 2 below). This section supersedes the kickoff snapshot in RUN IN FLIGHT below.
+
+Gate status at park:
+
+- **REVIEW_PASSED** — reviewer R1 **APPROVE** (1 of cap 3). Findings routed: NIT (stale
+  pre-F1 mechanism comments in the adversary test) → comment-only fix `1166343`; MINOR
+  (`tests/unit/workbench/helpers/mount.tsx` additive `importProjectFile` hook not named in
+  the spec Boundaries — strictly additive, every pre-119 caller byte-identical) → ledger
+  note (STEP 1.8) + PR comment; queue-orphan NIT observation → recorded, no action.
+  [RULING] 2 surgicality tamper-probe verified (flip the replacement back → the degradation
+  leg reddens; restored green). All frozen byte-checks verified absent.
+- **CI: RED at 9a1d3ad — but TRANSIENT, not a code defect.** Run `47871728515`, step
+  "L1–L3 — unit tests with coverage thresholds" failed on `tests/unit/scaffold/redaction.test.ts`
+  (CC-01.10 canary-redaction harness): **"Server answered with HTTP 429 …
+  registry.npmjs.org/pnpm/latest"** — a corepack/npmjs rate-limit inside the harness
+  subprocess. This is NOT the qualification failure (that was fixed earlier in the run:
+  `0bff838` reformatted three co-located `src/engine/audio/**/*.test.ts` files, flipping the
+  `src/**` contentHash; re-signed at `9a1d3ad`, "8/8 RQ criteria pass", 2-line diff — results
+  preserved). The PR does not touch the redaction test and it passed on develop beforehand.
+  **Remedy: one honest re-run `gh run rerun 47871728515 --failed`** (doctrine: transient /
+  flake → single re-run). If the 429 recurs, investigate whether the redaction harness
+  reaches the network BEFORE re-running again — do not blind-re-run twice.
+- **QA_PASSED: BLOCKED (infra), not a deficiency.** The `qa` subagent timed out 3× with
+  "Provider response headers timed out after 300000ms" on the full brief. A minimal-prompt
+  SMOKE TEST returned OK → the agent type is HEALTHY; the timeouts are attributed to prompt
+  size / transient provider load. The last condensed-prompt attempt was cancelled (session
+  ended), not failed. **Next: retry `qa` with a condensed prompt against a fresh preview
+  build.** If it times out again → BLOCKED-to-ledger + morning flag (QA_PASSED cannot be
+  waived).
+- Preview server PID 2937 on port 4181 (build of `0bff838`) — dies on host restart. Relaunch
+  after a fresh `corepack pnpm build`: `nohup corepack pnpm run preview -- --port 4181
+  --strictPort`. NEVER touch 4173/4174/9222.
+- **`opencode.json` is DIRTY in the working tree** (an out-of-scope permission-config edit;
+  stashed + popped during the re-sign). It is the user's config — governance commit or
+  revert is the user's call. NOT in the qualification-hash scope (root file).
+- Worktree `.night/review-pr107` (detached `f7a9eca`) — prune at closeout
+  (`git worktree remove .night/review-pr107`).
+- Nothing unpushed except the dirty `opencode.json`. Ledger trail through STEP 1.11 (the
+  re-sign) in `docs/overnight-ledger.md`.
+
+### Immediate next steps for the resumed session (exact order)
+
+1. `git fetch origin`; read this file + the ledger tail. (Main checkout should be on
+   `develop` — if this file looks stale, `git show origin/develop:docs/overnight-run-state.md`.)
+2. Continue W1: `git checkout ai-dlc/caption-studio-ui/unit-119-error-copy-integrity`
+   (head `9a1d3ad`).
+3. CI: re-run the transient failure — `gh run rerun 47871728515 --failed`, then watch
+   `gh pr checks 107` to CI_GREEN. If the 429 recurs, diagnose the redaction harness's
+   network reach first.
+4. QA: fresh `corepack pnpm build` + preview on 4181, then retry the `qa` subagent (condensed
+   prompt; PASS/FAIL/UNVERIFIABLE per criterion with evidence; report
+   `docs/overnight-reports/qa-pr107.md`). On QA_PASSED → proceed.
+5. CI_GREEN + QA_PASSED (REVIEW_PASSED already done) → `gh pr merge 107 --squash
+   --delete-branch` → #65 auto-closes; post the QA verdict summary as the close comment.
+6. W1 closeout: `browser_close`, kill the preview server, prune worktrees, ledger + this
+   file's update.
+7. Then **W2** (`unit-120-transcribe-start-feedback`, #50) per the plan. **W7a–d (#90) are
+   now past 09:00 UTC → skippable** per the plan (ledger any skip).
+
+### Parked-session environment notes
+
+- Repo `/Users/oblivious/Documents/zipscribe`; remote `Zip-Captions/zipscribe`. develop tip
+  `6c6234d` (advances when this docs PR and later PR #107 merge).
+- `.cache/models/` complete; fixtures present; node_modules installed.
+- **Process gap found this run:** `pnpm lint` (eslint) does NOT enforce prettier — CI step
+  "L0 — formatting" runs `prettier --check .` over the whole repo. The builder's gate table
+  has no L0, so a formatting-only drift in `src/**` test files reached CI and failed it
+  (run `47780308839`). Before pushing ANY `src/**` or test edit, run
+  `corepack pnpm exec prettier --check .`. Backlog seed: add it to the local gate list.
+- Standing rules unchanged (§ Standing rules below): `corepack pnpm` always; worktrees in
+  `.night/` (never /tmp); frozen surfaces byte-untouchable; SECURITY-03 codes/counts only;
+  never tick `[MANUAL]`; qualification re-sign LAST after any `src/**` change (incl.
+  `src/**/*.test.ts`) — prove ACCEPT both-ways.
 
 ## RUN IN FLIGHT — QA-backlog sweep (kicked off 2026-12-06T23:57Z)
 
