@@ -2,10 +2,14 @@
 //
 // The build widened the toast effect from NETWORK-only to EVERY orphan job:error
 // (errorKind === null) plus the NETWORK fast-fail, and added an in-flight queue
-// (intakeInFlightRef / probeToastQueueRef) so a probe rejection landing DURING
-// runIntake's handleFiles merges at the outcome flushSync instead of being
-// clobbered by the clean-flight null branch. These legs attack the seams the
-// builder's own suites do not:
+// so a probe rejection landing DURING runIntake's handleFiles merges at the
+// outcome flushSync instead of being clobbered by the clean-flight null branch.
+// Since 0cfbc9d (unit-119 F1, #65) the queue is PER FLIGHT — each flight owns a
+// monotonic token (intakeFlightSeqRef assigns, intakeFlightStackRef attributes,
+// probeToastQueuesRef: Map<token, codes>) — and the outcome flushSync is a
+// functional merge updater; absolute writes remain only on the catch path
+// (frozen CC-101.2 shape). These legs attack the seams the builder's own
+// suites do not:
 //   - multiple rejections in one flight (same code twice — dedupe; different
 //     codes — merge order),
 //   - the rejection landing AFTER the flight completed (non-queue path),
@@ -15,8 +19,9 @@
 //     toasts; orphan unknown codes never silent; NETWORK toasts even with a
 //     kind set — the align fast-fail shape),
 //   - OVERLAPPING intake flights (a second drop while a slow caption import
-//     of the first is still suspended) — the queue is global and drained by
-//     whichever flight completes first,
+//     of the first is still suspended) — each flight drains ONLY its own
+//     token's queue and merges at its own flushSync, so neither flight ever
+//     evicts the other's announced codes,
 //   - the catch-path drain (a queued code must not leak into INTAKE_FAILED),
 //   - SECURITY-03: canary file names + canary detail strings never reach the
 //     toast, the status bar or the console.
@@ -275,16 +280,18 @@ describe('ADVERSE 119.5: the NETWORK fast-fail regression — unit-206 copy hold
   })
 })
 
-describe('ADVERSE 119.6: OVERLAPPING intake flights — the global queue is drained by whichever flight completes first', () => {
+describe('ADVERSE 119.6: OVERLAPPING intake flights — each flight drains its OWN queue and merges at its own flushSync; never stolen across flights', () => {
   test('ADVERSE 119.6: a probe rejection announced during flight 2 is NEVER stolen by flight 1 (slow caption import) completing afterwards', async () => {
     // Attack shape (brief surface 1: "intake reject + probe reject + another
     // intake reject" in quick succession): flight 1 = [notes.txt, hold.vtt] —
     // notes.txt rejects instantly, hold.vtt SUSPENDS classification on a held
     // sniff (a real large-caption parse). Flight 2 = a probe-rejected media
     // file — it completes WHILE flight 1 is suspended: its rejection queues
-    // and merges at ITS flushSync (announced). Flight 1 then completes: its
-    // outcome flushSync does an ABSOLUTE setToastCodes — the merge-never-steal
-    // guarantee must survive this ordering.
+    // under its OWN token and merges at ITS flushSync (announced). Flight 1
+    // then completes: its outcome flushSync is a functional merge updater
+    // (absolute writes remain only on the catch path) — this leg was authored
+    // as the F1 repro for the pre-fix ABSOLUTE setToastCodes and now pins the
+    // shipped merge-never-steal guarantee under that ordering.
     let releaseSniff!: (format: CaptionFormat | null) => void
     const held = new Promise<CaptionFormat | null>((resolve) => {
       releaseSniff = resolve
