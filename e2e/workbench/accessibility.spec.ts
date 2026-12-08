@@ -183,7 +183,21 @@ test.describe('CC-121.2: disabled header-control computed contrast ≥ 4.5:1 (em
     await seededShell(page)
     await expectDarkTheme(page)
     const samples = await sampleHeaderControls(page)
-    test.info().annotations.push({ type: 'observation', description: `LOADED header controls: ${sampleMap(samples)}` })
+    const disabled = samples.filter((sample) => sample.disabled)
+    // Record the empirical map BEFORE asserting — and if the state presents
+    // no disabled header control, that observation IS the leg's output
+    // (adversary F-1 fix — FR-121.2 + § Risks: EVERY state's leg records
+    // absence explicitly, mirroring the ERROR leg below; an all-enabled
+    // LOADED state never passes its disabled side with zero measurements
+    // silently). The enabled invariants below are this leg's non-vacuity
+    // guard; the disabled loop asserts per sample it actually finds.
+    test.info().annotations.push({
+      type: 'observation',
+      description:
+        disabled.length === 0
+          ? `LOADED state presented no disabled header control: ${sampleMap(samples)} — recorded per FR-121.2/§ Risks (the token is global; empty + error measure the fix)`
+          : `LOADED header controls: ${sampleMap(samples)}`,
+    })
     // The enabled-button invariant (FR-121.2): the re-pin changes ONLY
     // --text-disabled (the :disabled consumers) — every enabled header
     // control keeps its color. --text-primary = #e8eaed = rgb(232, 234, 237).

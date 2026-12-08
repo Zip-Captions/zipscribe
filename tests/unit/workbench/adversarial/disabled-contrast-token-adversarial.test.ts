@@ -33,46 +33,59 @@
 //   - P-10: one formula, two layers — both surfaces import the shared
 //     tests/helpers/wcag-contrast.ts; canonical 21:1 + reference values.
 //
-//   FINDINGS (test.fails — the leg asserts the CONTRACT; it fails against the
-//   current implementation, which is the finding; when the fixer lands a fix
-//   the leg flips red and must be re-pointed at the contract):
-//   - F-1: the LOADED leg has no absence-recording branch. FR-121.2: "if a
-//     state presents no disabled header control, the leg records that
-//     observation in its assertion message rather than passing vacuously
-//     across the board" — the ERROR leg implements it (the
-//     `disabled.length === 0` annotation), the LOADED leg cannot: a future
-//     all-enabled LOADED state (blocks seeded, nothing running) passes its
-//     disabled loop with ZERO measurements and records nothing. Latent today
-//     (export-button is disabled in the seeded flow) — textual violation of
-//     the § Risks mitigation "each state's leg ... records absence
-//     explicitly".
-//   - F-2: an alpha-suffixed token (#9aa2ad4d, 30% alpha) false-greens BOTH
-//     layers: the L2 dark-agreement regex is a bare prefix with no terminator
-//     (matches #9aa2ad4d), and the shared parseRgb silently drops foreground
-//     alpha. Measured live 2026-12-08: the disabled label renders at 1.75:1
-//     (blended over #1c2027) while every gate reads 6.34:1 — a token 2.6×
-//     below the AA mandate passes the whole contract surface. US-121.3's
-//     "the contract-pin suite and the computed-contrast leg reddened it" is
-//     false for this attack.
+//   FINDINGS (FIXED 2026-12-08 — the legs are RE-POINTED: the test.fails
+//   flags are removed and each leg now PINS the hardened contract as a green
+//   test. Orchestrator adjudication: all three are TEST-SURFACE hardening —
+//   the one-line token re-pin (workbench.css:27 = #9aa2ad) is correct and
+//   stays; src/**, design.md and the CSS files are untouched):
+//   - F-1: the LOADED leg had no absence-recording branch — FR-121.2
+//     mandates "if a state presents no disabled header control, the leg
+//     records that observation in its assertion message"; the ERROR leg
+//     implemented it (the disabled.length === 0 annotation), LOADED could
+//     not (a future all-enabled LOADED state passed its disabled loop with
+//     zero measurements, silently). FIX: the LOADED leg mirrors the ERROR
+//     leg's annotation branch (additive; the two frozen CC-101.5 bodies
+//     stay byte-identical, the EMPTY leg's non-vacuity guard untouched).
+//     The leg is now a file-content pin: the committed spec carries the
+//     branch in BOTH legs, and the branch names the absence.
+//   - F-2: an alpha-suffixed token (#9aa2ad4d, 30% alpha) false-greened BOTH
+//     layers — the L2 dark-agreement regex was a bare prefix with no
+//     terminator (matched #9aa2ad4d), and the shared parseRgb silently
+//     dropped the foreground alpha. Measured live 2026-12-08: the disabled
+//     label rendered 1.75:1 (blended over #1c2027) while every gate read
+//     6.34:1. FIX: the agreement pins carry a hex-digit terminator (exact
+//     token value — #9aa2ad4d must not satisfy them) and parseRgb now
+//     REJECTS non-opaque colors loudly. The leg is a pure-function test of
+//     both halves, with honest-form and opaque-math controls.
 //   - F-3: a per-surface color override inserted INSIDE a consumer rule
-//     (later declaration wins the cascade) evades the contract-pin suite for
-//     the two tail consumers (.ws-style-note workbench.css:740,
+//     (later declaration wins the cascade) evaded the contract-pin suite
+//     for the two tail consumers (.ws-style-note workbench.css:740,
 //     .ts-toolbar-button:disabled transcript.css:586): the single-line pins
-//     still read their frozen coordinates, the declaration count is
-//     unchanged (no new --text-disabled declaration), and neither surface is
-//     a header control the L5 legs measure. Demonstrated: the insertion
-//     leaves the whole L2 suite green while the control renders 2.73:1.
-//     [RULING] 3 forbids per-surface overrides; the suite cannot see one.
+//     still read their frozen coordinates, the declaration count was
+//     unchanged, and neither surface is a header control the L5 legs
+//     measure (demonstrated: suite fully green while the control rendered
+//     2.73:1). [RULING] 3 forbids per-surface overrides. FIX: the consumer
+//     pin parses each rule BLOCK — exactly ONE color: declaration whose
+//     value is var(--text-disabled) (extractRuleBlock +
+//     consumerColorViolations, exported from the L2 suite; the leg tests the
+//     SAME functions in both directions — attack flagged, real blocks clean).
 //
-// Red tests here are FINDINGS; green tests are honest passes. Every leg is
-// additive — no existing file is touched. SECURITY-03: every asserted string
-// is a color, selector or code — no content text anywhere.
+// Every leg here is a green contract pin: the ten PINS legs are untouched,
+// the three FINDINGS legs are re-pointed at the hardened contract. Every
+// leg is additive — no existing file is touched. SECURITY-03: every asserted
+// string is a color, selector or code — no content text anywhere.
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
 import { REPO_ROOT, walkFiles } from '../../../helpers/repo'
 import { contrastRatio } from '../../../helpers/wcag-contrast'
 import { CLOSURE_ANCHOR_AUTHORIZED_MODS } from '../../intent/anchor-attestation'
+// The F-3 fix exports its block parser from the L2 pin suite itself — the
+// leg below tests the SAME functions the suite's consumer pin runs (no
+// copied parser, no vacuity). Vitest registers the imported suite's tests
+// inside this file's run as well (deterministic file-content reads — green
+// in both collections).
+import { consumerColorViolations, extractRuleBlock } from '../disabled-contrast-token.test'
 
 const SPEC = 'e2e/workbench/accessibility.spec.ts'
 const SUITE = 'tests/unit/workbench/disabled-contrast-token.test.ts'
@@ -109,12 +122,18 @@ function specSlice(from: string, to: string | null): string {
   return source.slice(start, end)
 }
 
-/** Extract the committed dark-agreement regex literal from the L2 suite. */
+/** Extract the committed dark-agreement regex literal from the L2 suite.
+ *  slice(1, -2) strips the leading `/` and the trailing `/i` flags — the
+ *  F-2 fix's terminator ends the body in `)`, so the old slice(1, -3) would
+ *  truncate the body's last character: harmless for the old bare-prefix
+ *  regex (it merely re-truncated the token — still a prefix match), fatal
+ *  for the hardened one (an unterminated group throws). The extracted
+ *  regex IS the suite's committed pin. */
 function committedDarkAgreementRegex(): RegExp {
   const source = readText(SUITE)
   const literal = /toMatch\((\/--text-disabled:[^/]*\/i)\)/.exec(source)
   expect(literal, 'the suite carries its dark-agreement toMatch regex (extraction sanity)').not.toBeNull()
-  const body = literal![1]!.slice(1, -3)
+  const body = literal![1]!.slice(1, -2)
   return new RegExp(body, 'i')
 }
 
@@ -240,81 +259,82 @@ describe('ADVERSARY unit-121 PINS — the contract-pin suite reddens every held 
   })
 })
 
-describe('ADVERSARY unit-121 FINDINGS — the pin suite cannot see these attacks', () => {
-  test.fails('F-1: the LOADED leg has no absence-recording branch — FR-121.2 mandates "if a state presents no disabled header control, the leg records that observation"; the ERROR leg implements it, LOADED cannot (a future all-enabled LOADED state passes its disabled loop with zero measurements, silently)', () => {
+describe('ADVERSARY unit-121 FINDINGS — FIXED 2026-12-08: the legs pin the hardened contract', () => {
+  test('F-1: FIXED — the LOADED leg records absence: the committed spec carries the FR-121.2 disabled.length === 0 branch in BOTH the LOADED and the ERROR leg, and the LOADED branch names the absence (an all-enabled LOADED state records the observation instead of passing its empty disabled loop silently)', () => {
     const errorBody = specSlice("test('CC-121.2: ERROR", null)
     // Control: the FR-121.2 absence pattern EXISTS in this file (the ERROR
-    // leg) — the extraction is sane and the contract is not invented here.
+    // leg — the original implementation) — the extraction is sane and the
+    // contract is not invented here.
     expect(errorBody, 'control: the ERROR leg records the absence observation').toMatch(/disabled\.length === 0/)
     const loadedBody = specSlice("test('CC-121.2: LOADED", "test('CC-121.2: ERROR")
     // CONTRACT (FR-121.2 + § Risks mitigation): every state's leg records
-    // absence explicitly. OBSERVED (the finding): the LOADED leg has no
-    // absence branch — its disabled loop can run over ZERO samples and the
-    // leg stays green with nothing recorded about the disabled side.
-    expect(loadedBody, 'F-1: the LOADED leg must record the absence of disabled header controls, mirroring the ERROR leg').toMatch(/disabled\.length === 0/)
+    // absence explicitly. THE FIX: the LOADED leg mirrors the ERROR leg's
+    // annotation branch — a future all-enabled LOADED state records the
+    // observation instead of passing with zero disabled measurements.
+    expect(loadedBody, 'F-1 fix: the LOADED leg carries the absence-recording branch').toMatch(/disabled\.length === 0/)
+    expect(loadedBody, 'the branch RECORDS the absence — the annotation names it (not a coincidental match)').toContain('presented no disabled header control')
   })
 
-  test.fails('F-2: an alpha-suffixed token (#9aa2ad4d, 30% alpha) false-greens both layers — the dark-agreement regex is a bare prefix and parseRgb drops foreground alpha: measured live, the label renders 1.75:1 while every gate reads 6.34:1', () => {
+  test('F-2: FIXED — the alpha-suffixed token false-green is closed at both layers: the agreement regex pins the EXACT value (#9aa2ad4d rejected, #9aa2ad accepted) and the shared math REFUSES an alpha\'d foreground (throws loudly, never a silent 6.34:1)', () => {
     const re = committedDarkAgreementRegex()
     expect(re.test('--text-disabled: #9aa2ad;'), 'control: the honest declaration matches').toBe(true)
-    // CONTRACT: the agreement pin must reject an alpha-suffixed variant — a
-    // token change that dilutes the rendered contrast must redden the suite
-    // (US-121.3). OBSERVED: the regex has no terminator, #9aa2ad4d matches.
+    expect(re.test('--text-disabled: #9aa2ad'), 'control: the bare value (the design.md line form) matches').toBe(true)
+    // CONTRACT (US-121.3): a token change that dilutes the rendered contrast
+    // must redden the suite. THE FIX: a hex-digit terminator on the exact
+    // token value — the old bare-prefix regex accepted the attack.
     expect(re.test('--text-disabled: #9aa2ad4d'), 'F-2 half 1: the dark-agreement regex must not accept an alpha-suffixed token variant').toBe(false)
-    // CONTRACT (L5 half): the shared math must not measure an alpha'd
-    // foreground as opaque — silently treating rgba(...,0.3) as #9aa2ad is
-    // the false green (rendered 1.75:1, gate-visible 6.34:1). Any fix that
-    // rejects or blends passes; only silent opacity fails.
-    let alphaRatio: number | null
-    try {
-      alphaRatio = contrastRatio('rgba(154, 162, 173, 0.3)', '#1c2027')
-    } catch {
-      alphaRatio = null
-    }
-    expect(alphaRatio, 'F-2 half 2: an alpha\'d foreground must not measure as the opaque token (silent alpha-drop = false green)').not.toBeCloseTo(6.34, 1)
+    expect(re.test('--text-disabled: #9AA2AD4D'), 'the uppercase alpha variant is rejected too (the i flag folds the lookahead class)').toBe(false)
+    expect(re.test('--text-disabled: #5c6470;'), 'control: the OLD token stays rejected (the P-1 falsifiability half)').toBe(false)
+    // CONTRACT (F-2 half 2): the shared math must not measure an alpha'd
+    // foreground as opaque — silent alpha-drop was the false green (the
+    // label rendered 1.75:1, gate-visible 6.34:1). THE FIX: parseRgb throws
+    // on non-opaque input — loud rejection, never a sentinel ratio.
+    expect(() => contrastRatio('rgba(154, 162, 173, 0.3)', '#1c2027'), "F-2 half 2: an alpha'd foreground reddens loudly").toThrow(/non-opaque/)
+    expect(() => contrastRatio('#9aa2ad4d', '#1c2027'), 'the alpha-suffixed hex is not an unrecognized-as-opaque input either').toThrow()
+    // Control: the opaque computed form still measures the frozen 6.34 —
+    // the helper is hardened, not broken.
+    expect(contrastRatio('rgb(154, 162, 173)', '#1c2027'), 'control: the opaque computed form still clears AA at 6.34').toBeCloseTo(6.34, 1)
   })
 
-  test.fails('F-3: a per-surface color override inserted INSIDE a consumer rule evades the contract-pin suite for the two tail consumers (.ws-style-note, .ts-toolbar-button:disabled) — the single-line pins still read their coordinates, the declaration count is unchanged, and neither surface is measured by the header-only L5 legs (demonstrated: suite fully green while the control renders 2.73:1)', () => {
+  test('F-3: FIXED — in-rule color overrides are now visible: the strengthened consumer pin parses each rule BLOCK (exactly ONE color: declaration, value var(--text-disabled)); the attack block reports violations, the five real consumer blocks report none', () => {
+    // Control: the F-3 attack AS A RULE BLOCK — the frozen token line plus
+    // the demonstrated in-rule override (a later color: declaration wins
+    // the cascade while the single-line pin still reads its frozen
+    // coordinate — the attack the old suite could not see for the tail
+    // consumers).
+    const attackBlock = [
+      '.ws-style-note {',
+      '  font-size: 11px;',
+      '  color: var(--text-disabled);',
+      '  color: #5c6470;',
+      '  margin: 2px 0;',
+      '}',
+    ].join('\n')
+    expect(consumerColorViolations(attackBlock), 'the in-rule override is flagged — the attack no longer evades the suite').not.toEqual([])
+    // Control: the same block minus the override is CLEAN — the parser
+    // distinguishes, it does not flag every block (falsifiable both ways).
+    const cleanBlock = attackBlock.replace('  color: #5c6470;\n', '')
+    expect(consumerColorViolations(cleanBlock), 'a token-only block reports no violation').toEqual([])
+    // Control: a literal swap (the token line replaced, no second
+    // declaration) is also caught — the value check, not just the count.
+    const literalBlock = cleanBlock.replace('var(--text-disabled)', '#5c6470')
+    expect(consumerColorViolations(literalBlock), 'a literal color: value is flagged').not.toEqual([])
+    // The five REAL consumer blocks (read from the CSS files) are clean —
+    // the pin suite's own frozen coordinates.
     const consumers = [
-      { rel: WORKBENCH_CSS, selector: '.ws-project-name:disabled', selectorLine: 113, colorLine: 114 },
-      { rel: WORKBENCH_CSS, selector: '.ws-button:disabled', selectorLine: 158, colorLine: 159 },
-      { rel: WORKBENCH_CSS, selector: '.ws-button-primary:disabled', selectorLine: 170, colorLine: 172 },
-      { rel: WORKBENCH_CSS, selector: '.ws-style-note', selectorLine: 738, colorLine: 740 },
-      { rel: TRANSCRIPT_CSS, selector: '.ts-toolbar-button:disabled', selectorLine: 585, colorLine: 586 },
+      { rel: WORKBENCH_CSS, selector: '.ws-project-name:disabled' },
+      { rel: WORKBENCH_CSS, selector: '.ws-button:disabled' },
+      { rel: WORKBENCH_CSS, selector: '.ws-button-primary:disabled' },
+      { rel: WORKBENCH_CSS, selector: '.ws-style-note' },
+      { rel: TRANSCRIPT_CSS, selector: '.ts-toolbar-button:disabled' },
     ]
-    let evasions = 0
-    const evaded: string[] = []
     for (const consumer of consumers) {
-      const files = new Map<string, string[]>()
-      for (const other of consumers) if (!files.has(other.rel)) files.set(other.rel, readLines(other.rel))
-      const base = files.get(consumer.rel)!
-      const at = consumer.colorLine - 1
-      // The attack: a later declaration inside the SAME rule wins the
-      // cascade — the control renders #5c6470 (2.73:1) while the token line
-      // is untouched.
-      files.set(consumer.rel, [...base.slice(0, at + 1), '  color: #5c6470;', ...base.slice(at + 1)])
-      let redden = false
-      for (const other of consumers) {
-        const lines = files.get(other.rel)!
-        const selector = lines[other.selectorLine - 1]?.trim()
-        const color = lines[other.colorLine - 1]?.trim()
-        if (selector !== `${other.selector} {` || color !== 'color: var(--text-disabled);') {
-          redden = true
-          break
-        }
-      }
-      if (!redden) {
-        evasions += 1
-        evaded.push(consumer.selector)
-      }
+      const block = extractRuleBlock(readLines(consumer.rel), consumer.selector)
+      expect(block, `${consumer.selector} opens a rule block in ${consumer.rel}`).not.toBeNull()
+      expect(consumerColorViolations(block ?? ''), `${consumer.selector} holds exactly one color: declaration — var(--text-disabled), no in-rule override ([RULING] 3)`).toEqual([])
     }
-    // CONTRACT ([RULING] 3 + US-121.3): an in-rule override reddens the pin
-    // suite for EVERY consumer. OBSERVED: the two tail consumers of each
-    // file shift no subsequent pinned coordinate, so the insertion is
-    // invisible to the suite — and to the L5 legs (neither is a header
-    // control). The three earlier consumers are caught only by accident of
-    // line-cascade shifting their successors' pins.
-    expect(evaded, 'F-3: no consumer may evade the contract-pin suite under an in-rule color override').toEqual([])
-    expect(evasions).toBe(0)
+    // Wiring: the L2 suite's consumer pin itself consumes the parser — the
+    // functions tested above are the ones the pin runs (no copy, no vacuity).
+    expect(readText(SUITE), 'the L2 consumer pin parses rule blocks, not just single lines').toContain('consumerColorViolations(')
   })
 })
