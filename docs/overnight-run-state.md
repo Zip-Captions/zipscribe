@@ -8,9 +8,9 @@ pre-answered table). **First run with the `QA_PASSED` gate**
 (`.agent/overnight-pipeline.md` Adaptation 5): no PR merges without reviewer APPROVE +
 QA pass + CI green; no issue closed before its PR is MERGED. The acting orchestrator MUST
 rewrite this file (and append the ledger) before parking/ending a session, and flip Status
-to COMPLETED when the run truly ends. Last updated: 2026-12-08T15:09Z (W2 COMPLETE — PR
-#111 merged as develop `2cc01b8`, #50 closed with QA verdict, QA_PASSED via harness;
-resuming at W3; see CURRENT STATE below).
+to COMPLETED when the run truly ends. Last updated: 2026-12-08T19:28Z (W3 COMPLETE — PR
+#113 merged as develop `5638654`, #102 closed with QA verdict, QA_PASSED via harness;
+resuming at W4; see CURRENT STATE below).
 Live trail:
 `docs/overnight-ledger.md` (gitignored).
 
@@ -19,22 +19,24 @@ Read this FIRST, then the active plan below, then the tail of `docs/overnight-le
 A one-line prompt like "resume where we left off" must be enough: this file + the
 `.agent/AGENTS.md` § Session start / resume protocol carry everything.
 
-## CURRENT STATE — W2 COMPLETE (merged 2026-12-08); resuming at W3
+## CURRENT STATE — W3 COMPLETE (merged 2026-12-08); resuming at W4
 
-**W2 (`unit-120-transcribe-start-feedback`, PR #111 → #50) is COMPLETE — MERGED** as develop
-**`2cc01b8`** (squash, 9 commits `991059b..c811e49`); **#50 auto-CLOSED** with the QA-verdict
-close comment. Gate chain green: **REVIEW_PASSED** (reviewer APPROVE @ `4fa77d4`, zero
-HIGH/MEDIUM/LOW findings, frozen surfaces byte-identical) + **QA_PASSED** (orchestrator-run
-Playwright harness — the `qa` subagent is NOT permitted to attempt browsers, user directive;
-scripts `.night/qa-120-{a,c,d}.mjs` run sequentially, solo for the timing floor; all three
-PASS with screenshots + verdict JSON in `.night/qa/`; report `docs/overnight-reports/qa-pr111.md`)
+**W3 (`unit-121-disabled-contrast-token`, PR #113 → #102) is COMPLETE — MERGED** as develop
+**`5638654`** (squash, 7 commits `2055178..4f5eeb7`); **#102 auto-CLOSED** with the QA-verdict
+close comment. Gate chain green: **REVIEW_PASSED** (reviewer APPROVE @ `1c5be6c`, zero
+HIGH/MEDIUM, one LOW backlog seed — `scripts/make-screenshots.ts:21` stale embedded token
+snapshot; the post-approve `4f5eeb7` is a docs-only prettier fix, no re-review round) +
+**QA_PASSED** (orchestrator-run Playwright harness `.night/qa-121.mjs` re-measured the EXACT
+2026-12-06 procedure on the production preview build, viewport 1200×757: Transcribe/Export
+**6.34:1** (was 2.73), project-name **6.90:1**, enabled ⋯ menu invariant unchanged, 8/8
+checks; report `docs/overnight-reports/qa-pr113.md`) +
 
-- **CI_GREEN** (run `48079245296`: quality ✓ 51m44s incl. criteria traceability — the frozen-harness
-  SSIM race did NOT fire; fixtures-verify ✓; preview-deploy ✓). Canonical report
-  `docs/overnight-reports/unit-120.md`. This section supersedes the kickoff snapshot in
-  RUN IN FLIGHT below.
+- **CI_GREEN** (run `48125095606`: quality ✓ 1h25m26s incl. criteria traceability — the
+  frozen-harness SSIM race did NOT fire again; fixtures-verify ✓; preview-deploy ✓).
+  Canonical report `docs/overnight-reports/unit-121.md`. This section supersedes the kickoff
+  snapshot in RUN IN FLIGHT below.
 
-Standing environment notes (still true at W3):
+Standing environment notes (still true at W4):
 
 - **`opencode.json` is DIRTY in the working tree** — the user's config, never commit;
   governance commit or revert is the user's call. Qualify record-write refuses a dirty
@@ -54,33 +56,41 @@ Standing environment notes (still true at W3):
 - Qualify re-sign mechanics: `ZIPSCRIBE_QUALIFY_WRITE=1 corepack pnpm qualify` on a CLEAN
   committed tree; prove ACCEPT with AND without `public/samples`; re-sign LAST after any
   `src/**` change. Hash scope excludes `public/samples`.
-- Ledger trail through STEP 2.9 (QA + CI + merge) in `docs/overnight-ledger.md`.
+- Ledger trail through STEP 3.4 (QA + CI + merge + closeout) in `docs/overnight-ledger.md`.
+- **Docs-CI gap lesson (W3)**: docs-only PRs skip CI (paths-ignore) → prettier drift in
+  `docs/**` merges unchecked (W2's #112 drifted; #113's L0 formatting reddened at 57s,
+  fixed `4f5eeb7`). **Always `prettier --check` (write to fix) docs files before committing
+  docs meta.** Backlog seed: scope the formatting step out of paths-ignore.
 
-### Immediate next steps (exact order) — W2 closeout DONE; W3 next
+### Immediate next steps (exact order) — W3 closeout DONE; W4 next
 
-1. **W3** (`unit-121-disabled-contrast-token`, #102) per plan § W3: author the unit file on
-   `ai-dlc/caption-studio-ui/unit-121-disabled-contrast-token` from develop. Pre-authorized
-   [RULING] (owner 2026-12-06): at unit start edit `.ai-dlc/knowledge/design.md:15` to re-pin
-   `--text-disabled: #5c6470` → **`#9aa2ad`** (6.34:1 on `#1c2027`; equals the light-theme
-   token at `workbench.css:53`); ledger entry + both reports record the authorization; the
-   token is frozen at the new value afterwards. Builder edits `src/ui/shell/workbench.css:27`
-   (dark theme) only. Required regression leg: computed-contrast assertion in
-   `e2e/workbench/accessibility.spec.ts` (getComputedStyle + WCAG luminance) on the disabled
-   header buttons ≥ 4.5:1 in empty/loaded/error states. Sweep the other `--text-disabled`
-   consumers (`transcript.css:576`, `workbench.css:114/159/172/740`) — all improve; no
-   per-surface overrides. QA: re-measure the 2026-12-06 procedure (empty state, disabled
-   Transcribe/Export, getComputedStyle + relative luminance) → ≥ 4.5:1; enabled buttons
-   unchanged; screenshots to `.night/qa/`. Then the standard loop: test-author (TESTS_RED) →
-   builder → adversary → PR (`Closes #102`) → review (cap 3) → QA via harness mechanism →
-   CI_GREEN → squash-merge → close #102 with the QA verdict summary.
+1. **W4** (`unit-208-overlay-preview-style-sync`, #56) per plan § W4: author the unit file on
+   `ai-dlc/styling-and-export/unit-208-overlay-preview-style-sync` from develop. NOT LANDED —
+   full fix. Measured (UX review, HEAD `7819d70`): form fields change per preset 4/4 but the
+   `caption-canvas` data-URL hash is identical for base + all 4 presets
+   (`1104x621: -278796374:60774`); `⌘\` twice → hash unchanged (the canvas DOES redraw for
+   other changes, e.g. `Ctrl+Alt+3`); preset buttons have no `aria-pressed`. Root either:
+   overlay never draws the active cue, or it ignores the style slice — ROOT-CAUSE FIRST
+   (`CaptionOverlay`/`caption-canvas` draw path vs style-slice subscription; `design.md`
+   mandates `⌘\` toggles preview caption visibility — `useEditorCommands.ts:10-12` documents
+   a no-op today). **[RULING]**: bind `⌘\` to preview-caption visibility per design.md;
+   preset buttons expose selected state (`aria-pressed`). Acceptance: L5 preset-distinctness
+   leg — cue parked inside cue 2 → click each preset → canvas hash pairwise-distinct 4/4 +
+   distinct from base; `⌘\` toggles between hashed-visual and clean-frame (hash A/B/A);
+   preset click sets `aria-pressed`; export path untouched (golden export suites stay green).
+   Evidence: `docs/ux-review-evidence/2026-11-27/J-05` + `J-12c/measurements.json`; repro
+   drivers `.night/ux-J-05.mjs`, `.night/ux-J-12c.mjs`. QA: same procedure in the live app
+   (Style tab → each preset → distinct canvas; `⌘\` twice; `aria-pressed` observed),
+   screenshots per preset. Then the standard loop: test-author (TESTS_RED) → builder →
+   adversary → PR (`Closes #56`) → review (cap 3) → QA via harness mechanism → CI_GREEN →
+   squash-merge → close #56 with the QA verdict summary.
 2. **W7a–d (#90)** past 09:00 UTC → **skippable** per the plan (ledger any skip).
 
-_W2 closeout completed 2026-12-08 (STEP 2.9/2.10): preview `zipprev` killed at closeout
-(4173/4174/9222 untouched); `.night/review-120` worktree pruned; merged
-`ai-dlc/caption-studio-ui/unit-120-transcribe-start-feedback` (local + remote) + superseded
-`unit-120-adversary` (local; legs cherry-picked as `eb37cb5`, verified in PR #111) deleted;
-canonical `docs/overnight-reports/unit-120.md` written; #50 QA-verdict close comment posted;
-docs PR (qa-pr111.md + unit-120.md + run-state) merged._
+_W3 closeout completed 2026-12-08 (STEP 3.4): preview `zipprev-w3` killed at closeout
+(4173/4174/9222 untouched); `.night/review-121` worktree pruned; merged
+`ai-dlc/caption-studio-ui/unit-121-disabled-contrast-token` (local + remote) deleted;
+canonical `docs/overnight-reports/unit-121.md` written; #102 QA-verdict close comment posted;
+docs PR (qa-pr113.md + unit-121.md + run-state) merged._
 
 ### Parked-session environment notes
 
