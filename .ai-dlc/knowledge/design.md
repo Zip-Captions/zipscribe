@@ -12,7 +12,7 @@ Visual language and interaction blueprint for Zipscribe. Seeded at greenfield in
 :root[data-theme="dark"] {
   --bg-app: #0d0f12;      --bg-panel: #15181d;    --bg-raised: #1c2027;
   --bg-overlay: #232830;  --border-subtle: #2a2f38; --border-focus: #4c8dff;
-  --text-primary: #e8eaed; --text-secondary: #9aa2ad; --text-disabled: #5c6470;
+  --text-primary: #e8eaed; --text-secondary: #9aa2ad; --text-disabled: #9aa2ad;
   --accent: #4c8dff;      --accent-strong: #2f6fe0; --accent-soft: rgba(76,141,255,.14);
   --danger: #e5534b;      --success: #4ab871;       --warning: #d9a03f;
   --waveform: #3d4450;    --waveform-active: #4c8dff;
