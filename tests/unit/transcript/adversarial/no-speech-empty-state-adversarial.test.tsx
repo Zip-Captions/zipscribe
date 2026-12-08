@@ -1,39 +1,45 @@
 // ADVERSARY unit-120 — the honest empty transcript under hostile states
-// (#50-B, FR-120.3). The builder's predicate is
+// (#50-B, FR-120.3). The builder's ORIGINAL predicate was
 // `jobPhase === 'completed' && segments.length === 0 && blocks.length === 0`
-// (src/ui/transcript/Transcript.tsx:329) — a PHASE-PRIMITIVE key with no
-// project identity, no run-kind key and no sticky completion marker. These
-// legs attack exactly those three absences:
+// — a PHASE-PRIMITIVE key with no project identity, no run-kind key and no
+// sticky completion marker. These legs attack exactly those three absences:
 //
-//   FINDINGS (test.fails — the leg asserts the CONTRACT; it fails against the
-//   current implementation, which is the finding; when the fixer lands a fix
-//   the leg flips red and must be re-pointed at the contract):
-//   - F-1: the unit-114 completed→idle dwell (jobs.ts:864-867, 20 s) EXPIRES
-//     the state — a zero-speech project returns to the #50-B blank pane 20 s
-//     after completion ("never a blank pane" is violated by the dwell).
-//   - F-2: an ALIGN completion on a 0-block project renders the state — the
-//     store accepts `startTranscribe({ mode:'align' })` with no blocks
-//     validation (jobs.ts:1037-1062), and the predicate cannot tell an align
-//     completion from a replace one (JobPhaseView carries no kind). The UI
-//     gates the two align entry points today (in-panel button disabled at 0
-//     blocks, Transcript.tsx:954; popover offers align only with captions,
-//     TranscribePopover.tsx:130-152), so this is a LATENT false positive —
-//     FR-120.3 excludes align runs, the predicate does not.
-//   - F-3: a project switch (the production reopen path, context.ts:654
-//     `loadProject`) onto a never-transcribed project renders the state for
-//     the whole dwell window — the jobs store is app-global (context.ts:440,
-//     created once) and nothing resets `statusPhase`/`segments` on switch, so
-//     the PREVIOUS project's zero-segment completion labels the NEW project.
+//   FINDINGS (FIXED 2026-12-08 — the legs are RE-POINTED: the test.fails
+//   flags are removed and each leg now PINS the FR-120.3 contract as a
+//   green test. The fix is a STICKY per-project completion signal in the
+//   jobs slice — `noSpeechProjectId`, stamped ONLY for replace-kind
+//   completions with 0 streamed segments, keyed on the project identity the
+//   pane feeds via `setActiveProjectId`, cleared by the next dispatch or a
+//   project switch):
+//   - F-1: the unit-114 completed→idle dwell (jobs.ts COMPLETED_TO_IDLE_MS,
+//     20 s) EXPIRED the transient key — a zero-speech project returned to
+//     the #50-B blank pane 20 s after completion. FIX: the signal is
+//     separate state from the phase primitive and outlives the dwell until
+//     the next run starts or the project switches.
+//   - F-2: an ALIGN completion on a 0-block project rendered the state — the
+//     predicate was kind-blind (the store accepts
+//     `startTranscribe({ mode:'align' })` with no blocks validation; the UI
+//     gates the two align entry points today, so this was LATENT). FIX: the
+//     store stamps only replace-kind ('transcribe') completions — an align
+//     run never sets the signal, UI gates or not.
+//   - F-3: a project switch (the production reopen path, `loadProject`) onto
+//     a never-transcribed project rendered the state for the whole dwell
+//     window — the jobs store is app-global and nothing reset on switch, so
+//     the PREVIOUS project's zero-segment completion labeled the NEW one.
+//     FIX: the signal carries the project identity; a switch never carries
+//     the previous project's completion.
+//   The fixed predicate keys the sticky per-project signal + the 0-blocks
+//   leg (Transcript.tsx) — never the transient phase.
 //
 //   PINS (green, mutation-detecting): the frozen late-flush correlation
-//   (jobs.ts:905) keeps the state stable against a post-done segment flush;
+//   (jobs.ts) keeps the state stable against a post-done segment flush;
 //   SECURITY-03 — a canary FILE NAME on the asset never reaches the new
 //   surface, the console stays clean, the testid is single-instance; a new
 //   run's completed→downloading transition clears the state and a content
 //   completion never brings it back.
 //
-// Red tests here are FINDINGS; green tests are honest passes. Every leg is
-// additive — no existing file is touched.
+// Every leg here is a green contract pin. Every leg is additive — no
+// existing file is touched.
 // SECURITY-03: every asserted string is canned copy, a code or a number — no
 // transcript text reaches a surface; the canary rides as a FILE NAME and a
 // console spy only.
@@ -112,7 +118,7 @@ function rigZeroSegmentCompletion(mode: 'replace' | 'align' = 'replace', project
 }
 
 describe('ADVERSARY unit-120 FINDINGS — the phase-primitive key has no identity, no kind, no stickiness', () => {
-  test.fails('F-1: the completed→idle dwell EXPIRES the empty state — a zero-speech project returns to the #50-B blank pane 20 s after completion (FR-120.3: never a blank pane)', () => {
+  test('F-1: the completed→idle dwell EXPIRES the empty state — a zero-speech project returns to the #50-B blank pane 20 s after completion (FR-120.3: never a blank pane)', () => {
     const redaction = createRedactionSpy()
     currentDom = installDomStubs()
     vi.useFakeTimers()
@@ -138,7 +144,7 @@ describe('ADVERSARY unit-120 FINDINGS — the phase-primitive key has no identit
     }
   })
 
-  test.fails('F-2: an ALIGN completion on a 0-block project renders the empty state — FR-120.3 excludes align runs, the predicate cannot tell (store accepts align@0-blocks; the UI gates both entry points today)', () => {
+  test('F-2: an ALIGN completion on a 0-block project renders the empty state — FR-120.3 excludes align runs, the predicate cannot tell (store accepts align@0-blocks; the UI gates both entry points today)', () => {
     const redaction = createRedactionSpy()
     currentDom = installDomStubs()
     try {
@@ -160,7 +166,7 @@ describe('ADVERSARY unit-120 FINDINGS — the phase-primitive key has no identit
     }
   })
 
-  test.fails('F-3: a project switch onto a never-transcribed project renders the empty state for the whole dwell window — the jobs store is app-global and nothing resets statusPhase/segments on switch', () => {
+  test('F-3: a project switch onto a never-transcribed project renders the empty state for the whole dwell window — the jobs store is app-global and nothing resets statusPhase/segments on switch', () => {
     const redaction = createRedactionSpy()
     currentDom = installDomStubs()
     try {

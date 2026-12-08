@@ -252,12 +252,14 @@ export function Transcript(props: TranscriptProps): ReactElement {
   // phase; an absent/quiet/non-failed phase renders nothing (a successful or
   // non-diarize run is never painted as a failure).
   const diar = useStoreValue(jobsStore, (state) => state.diar)
-  // unit-120 (FR-120.3, #50-B): the phase terminal drives the honest empty
-  // transcript — 'completed' is the only phase that names a finished run.
-  // SELECT THE PHASE PRIMITIVE, never the view object: setPhase mints a new
-  // view on every job:progress tick, and an object identity would re-render
-  // the whole panel per tick (the zero-re-render doctrine above).
-  const jobPhase = useStoreValue(jobsStore, (state) => state.statusPhase?.phase ?? null)
+  // unit-120 (FR-120.3, #50-B): the STICKY per-project zero-speech
+  // completion signal — the jobs slice stamps it for a replace-kind run
+  // that completed with 0 segments, keyed on the project identity this pane
+  // feeds it. NEVER the transient `statusPhase` primitive (adversary
+  // F-1/F-2/F-3: the phase key expired with the unit-114 completed→idle
+  // dwell, was kind-blind and leaked across project switches). SELECT the
+  // primitive (string | null) — zero-re-render doctrine.
+  const noSpeechProjectId = useStoreValue(jobsStore, (state) => state.noSpeechProjectId ?? null)
 
   const [editingBlockId, setEditingBlockId] = useState<string | null>(null)
   const [editingTranslationBlockId, setEditingTranslationBlockId] = useState<string | null>(null)
@@ -319,14 +321,26 @@ export function Transcript(props: TranscriptProps): ReactElement {
   const speakers = project?.speakers ?? NO_SPEAKERS
   const fps = project?.asset.fps
 
-  // unit-120 (FR-120.3, #50-B): the honest empty transcript — a replace-mode
-  // transcribe that COMPLETED with zero streamed segments and zero committed
-  // blocks. Completion-specific (a not-yet-transcribed project never carries
-  // the 'completed' phase) and replace-specific by construction — an align
-  // run acts on committed blocks (the Align button is disabled at 0 blocks),
-  // so blocks === 0 excludes it. Canned copy only (SECURITY-03): never
-  // transcript-derived.
-  const noSpeechCompleted = jobPhase === 'completed' && segments.length === 0 && blocks.length === 0
+  // unit-120 (FR-120.3, #50-B): the honest empty transcript — the STICKY
+  // signal the jobs slice stamped for THIS project (replace-kind completion,
+  // 0 streamed segments; the store gates kind + identity + stickiness, the
+  // adversary F-1/F-2/F-3 fix) plus the 0-committed-blocks leg, which lives
+  // HERE because blocks are project state (the app-global jobs store never
+  // reads them). Completion-specific (a not-yet-transcribed project carries
+  // no signal), replace-specific (an align run never stamps) and sticky past
+  // the completed→idle dwell — cleared by the next dispatch or project
+  // switch. Canned copy only (SECURITY-03): never transcript-derived.
+  const noSpeechCompleted = noSpeechProjectId !== null && noSpeechProjectId === project?.id && blocks.length === 0
+
+  // unit-120 (FR-120.3, F-3): feed the rendered project's identity into the
+  // app-global jobs store — the sticky zero-speech signal is stamped with
+  // it and dropped when the identity moves. An effect, never render-time:
+  // the store notifies synchronously and a write from render would re-enter
+  // the flushSync render.
+  const projectId = project?.id ?? null
+  useEffect(() => {
+    jobs?.setActiveProjectId?.(projectId)
+  }, [jobs, projectId])
 
   const hidden = useMemo(() => new Set<string>([...(hiddenSpeakerIds ?? []), ...hiddenLocal]), [hiddenSpeakerIds, hiddenLocal])
   const hiddenRef = useRef(hidden)
