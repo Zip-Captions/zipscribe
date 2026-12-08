@@ -8,8 +8,9 @@ pre-answered table). **First run with the `QA_PASSED` gate**
 (`.agent/overnight-pipeline.md` Adaptation 5): no PR merges without reviewer APPROVE +
 QA pass + CI green; no issue closed before its PR is MERGED. The acting orchestrator MUST
 rewrite this file (and append the ledger) before parking/ending a session, and flip Status
-to COMPLETED when the run truly ends. Last updated: 2026-12-07T20:09Z (parked for host
-restart — W1 paused at PR #107; see CURRENT STATE below). Live trail:
+to COMPLETED when the run truly ends. Last updated: 2026-12-08T03:25Z (W1 COMPLETE — PR
+#107 merged, #65 closed, QA_PASSED via harness; resuming at W2; see CURRENT STATE below).
+Live trail:
 `docs/overnight-ledger.md` (gitignored).
 
 Purpose: single file to resume the remaining plan after any reboot/crash/session swap.
@@ -17,13 +18,17 @@ Read this FIRST, then the active plan below, then the tail of `docs/overnight-le
 A one-line prompt like "resume where we left off" must be enough: this file + the
 `.agent/AGENTS.md` § Session start / resume protocol carry everything.
 
-## CURRENT STATE — parked for host restart (2026-12-07T20:09Z)
+## CURRENT STATE — W1 COMPLETE (merged 2026-12-08); resuming at W2
 
-**W1 (`unit-119-error-copy-integrity`, PR #107 → closes #65) is PAUSED mid-flight — NOT
-merged.** Branch `ai-dlc/caption-studio-ui/unit-119-error-copy-integrity`, head **9a1d3ad**
-(pushed; PR #107 open against develop `6c6234d`). At park the main checkout was switched to
-`develop` so this file reads current on resume; W1 continues by checking the unit branch back
-out (step 2 below). This section supersedes the kickoff snapshot in RUN IN FLIGHT below.
+**W1 (`unit-119-error-copy-integrity`, PR #107 → #65) is COMPLETE — MERGED** as develop
+**`71e8d3c`** (squash); **#65 auto-CLOSED**. Gate chain green: **REVIEW_PASSED** (R1 APPROVE,
+ledger STEP 1.8) + **QA_PASSED** (Playwright-harness observation — the `qa` subagent could not
+observe interactively, logged STEP 1.13; report `docs/overnight-reports/qa-pr107.md`) +
+**CI_GREEN** (run `47871728515`: quality / fixtures-verify / preview-deploy all pass). The
+"Gate status at park" notes below are the **park-time snapshot, now superseded** (CI re-ran
+green on one honest re-run, QA passed via harness, PR #107 merged). Next: **W2**
+(`unit-120-transcribe-start-feedback`, #50). This section supersedes the kickoff snapshot in
+RUN IN FLIGHT below.
 
 Gate status at park:
 
@@ -54,7 +59,7 @@ Gate status at park:
   waived).
 - Preview server PID 2937 on port 4181 (build of `0bff838`) — dies on host restart. Relaunch
   after a fresh `corepack pnpm build`: `nohup corepack pnpm run preview -- --port 4181
-  --strictPort`. NEVER touch 4173/4174/9222.
+--strictPort`. NEVER touch 4173/4174/9222.
 - **`opencode.json` is DIRTY in the working tree** (an out-of-scope permission-config edit;
   stashed + popped during the re-sign). It is the user's config — governance commit or
   revert is the user's call. NOT in the qualification-hash scope (root file).
@@ -63,24 +68,22 @@ Gate status at park:
 - Nothing unpushed except the dirty `opencode.json`. Ledger trail through STEP 1.11 (the
   re-sign) in `docs/overnight-ledger.md`.
 
-### Immediate next steps for the resumed session (exact order)
+### Immediate next steps (exact order) — W1 DONE, resuming at W2
 
-1. `git fetch origin`; read this file + the ledger tail. (Main checkout should be on
-   `develop` — if this file looks stale, `git show origin/develop:docs/overnight-run-state.md`.)
-2. Continue W1: `git checkout ai-dlc/caption-studio-ui/unit-119-error-copy-integrity`
-   (head `9a1d3ad`).
-3. CI: re-run the transient failure — `gh run rerun 47871728515 --failed`, then watch
-   `gh pr checks 107` to CI_GREEN. If the 429 recurs, diagnose the redaction harness's
-   network reach first.
-4. QA: fresh `corepack pnpm build` + preview on 4181, then retry the `qa` subagent (condensed
-   prompt; PASS/FAIL/UNVERIFIABLE per criterion with evidence; report
-   `docs/overnight-reports/qa-pr107.md`). On QA_PASSED → proceed.
-5. CI_GREEN + QA_PASSED (REVIEW_PASSED already done) → `gh pr merge 107 --squash
-   --delete-branch` → #65 auto-closes; post the QA verdict summary as the close comment.
-6. W1 closeout: `browser_close`, kill the preview server, prune worktrees, ledger + this
-   file's update.
-7. Then **W2** (`unit-120-transcribe-start-feedback`, #50) per the plan. **W7a–d (#90) are
-   now past 09:00 UTC → skippable** per the plan (ledger any skip).
+1. `git fetch origin`; read this file + the ledger tail (through STEP 1.14). Main checkout is
+   on `develop` (tip advances with the #107 merge `71e8d3c` + this docs PR).
+2. **Finish W1 closeout** (orchestrator, inline before W2): kill the preview screen session
+   (`screen -S zipprev -X quit`; NEVER touch 4173/4174/9222), prune `.night/review-pr107`
+   (`git worktree remove .night/review-pr107`), delete the merged
+   `ai-dlc/caption-studio-ui/unit-119-error-copy-integrity` branch (local + remote), and write
+   the canonical `docs/overnight-reports/unit-119.md` if missing.
+3. **W2** (`unit-120-transcribe-start-feedback`, #50) per plan § W2: author the unit file on
+   `ai-dlc/caption-studio-ui/unit-120-transcribe-start-feedback` from develop → test-author
+   (TESTS_RED) → builder → adversary → PR (`Closes #50`) → review (cap 3) → QA via the harness
+   mechanism (the `qa` subagent cannot observe — STEP 1.13) → CI_GREEN → squash-merge → close
+   #50 with the QA verdict summary. #50 residuals (QA VERIFICATION SWEEP below): silent 0-rows
+   completion `Workbench.tsx:809`; popover-stays-open on Start `TranscribePopover.tsx:160`.
+4. **W7a–d (#90)** past 09:00 UTC → **skippable** per the plan (ledger any skip).
 
 ### Parked-session environment notes
 
