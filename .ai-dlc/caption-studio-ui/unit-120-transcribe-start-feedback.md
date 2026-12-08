@@ -51,16 +51,18 @@ a DIFFERENT surface from the ASR-empty state this unit adds).
    dispatch), but the observable contract is fixed: after an accepted Start the popover is gone
    and the status bar carries the phase/percent.
 2. **Validation / submit failure → popover stays open with the reason inline.** A Start that does
-   NOT result in a running job (broken shell → `WORKER_BOOT`; offline + missing model →
-   `OFFLINE_MODEL_MISSING`; any submit error that leaves `running === null`) keeps the popover
+   NOT result in a running job (broken shell → `WORKER_BOOT`; offline + missing model → the
+   EngineError CODE `NETWORK` in `popover-error` — the `OFFLINE_MODEL_MISSING` **notice** fires
+   separately as the FR-204.2 offline suggestion, a distinct surface; any submit error that
+   leaves `running === null`) keeps the popover
    open and surfaces the code in the existing `popover-error` span (`TranscribePopover.tsx:169`,
    codes-only, never `detail` — SECURITY-03). Start is NEVER inert-silent: either it closes the
    popover (accepted) or the popover shows why it did not (failure).
 3. **Completion with 0 segments → explicit "No speech detected".** A replace-mode transcribe
    that completes (`phase === 'completed'`) with `segments.length === 0` and no committed blocks
    renders an explicit, named empty state — the canned sentence **"No speech detected"** (this
-   exact vocabulary; W6 extends it) — on a stable testid, in the transcript pane, NEVER a blank
-   pane. This is distinct from "not yet transcribed" (no job has run) and from the align-mode
+   exact vocabulary; W6 extends it) — on the pinned testid `transcript-no-speech`, in the
+   transcript pane, NEVER a blank pane. This is distinct from "not yet transcribed" (no job has run) and from the align-mode
    path. The sentence is canned UI copy (not transcript-derived), so it is SECURITY-03-clean.
 4. **All feedback is codes-per-SECURITY-03.** Error reasons render the EngineError CODE (the
    `popover-error` span already does); "No speech detected" is canned copy. No transcript text,
@@ -85,13 +87,14 @@ inline within 2 s — never an inert, silent popover.
   `pendingConfirmDownload === null`, the transcribe popover closes (`setPopoverOpen(false)`).
   The status bar already carries the phase/percent (unit-114 phase machine) — unchanged.
 - **FR-120.2 (residual b — failure)** When a Start leaves `running === null` (validation /
-  submit failure: `WORKER_BOOT`, `OFFLINE_MODEL_MISSING`, any submit error), the popover stays
-  open and `popover-error` shows the code (codes-only). The download-confirm gate keeps the
-  popover open (not an acceptance).
+  submit failure: `WORKER_BOOT`, offline fast-fail `NETWORK` with the `OFFLINE_MODEL_MISSING`
+  notice alongside, any submit error), the popover stays open and `popover-error` shows the
+  EngineError CODE (codes-only). The download-confirm gate keeps the popover open (not an
+  acceptance).
 - **FR-120.3 (residual a — empty transcript)** A replace-mode transcribe completing with
   `segments.length === 0` and 0 committed blocks renders the canned "No speech detected" state
-  on a stable testid in the transcript pane. Not rendered for: a not-yet-transcribed project,
-  an align-mode run, or a run that committed ≥ 1 block.
+  on the pinned `transcript-no-speech` testid in the transcript pane. Not rendered for: a
+  not-yet-transcribed project, an align-mode run, or a run that committed ≥ 1 block.
 - **FR-120.4 (reqs 1–3 regression)** Confirm the existing coverage rows above are sufficient;
   add a leg ONLY for a genuine gap (e.g. the popover-level phantom filter if unasserted). Do
   NOT re-build the fixes.
@@ -105,12 +108,14 @@ inline within 2 s — never an inert, silent popover.
 Levels per `knowledge/conventions.md` § Testing strategy. **L2** (vitest, jsdom opt-in,
 colocated): the popover close-on-accepted effect (store `running` null→non-null with no pending
 confirm → popover unmounts / `popoverOpen` false; pending confirm → stays open), the
-failure-stays-open leg (`WORKER_BOOT` / `OFFLINE_MODEL_MISSING` → popover open + `popover-error`
+failure-stays-open leg (`WORKER_BOOT` / offline `NETWORK` → popover open + `popover-error`
 code), and the transcript empty state (a completed replace-mode job with 0 segments →
-"No speech detected" on its testid; ≥ 1 block or align mode → NOT rendered). **L5** — Playwright
+"No speech detected" on the pinned `transcript-no-speech` testid; ≥ 1 block or align mode → NOT
+rendered). **L5** — Playwright
 chromium on the production preview build (the REAL worker, NOT the harness): happy path (load
-`fixtures/audio/speech-2min.m4a`, select model, Start → popover closes + status bar shows a
-transcribing phase); forced-fail (offline toggle or a killed/broken worker → visible coded reason
+`fixtures/speech-2min.mp4` via the harness `intakeMedia` — the `e2e/transcript/**` convention;
+`fixtures/audio/speech-2min.m4a` also exists, but the transcript e2e suites use the mp4 — select
+model, Start → popover closes + status bar shows a transcribing phase); forced-fail (offline toggle or a killed/broken worker → visible coded reason
 ≤ 2 s, popover state per [RULING] 2); zero-speech (`fixtures/audio/silence-10s.wav` → Start →
 "No speech detected", not a blank pane). **No-regression legs** (frozen, must stay green WITHOUT
 edits): `e2e/status/worker-boot-failure.spec.ts`, `e2e/status/worker-import-failure.spec.ts`,
@@ -127,17 +132,30 @@ SECURITY-03: popover / transcript-empty-state / status-bar / console carry words
 and testids — never transcript text, file names or `detail` strings; the console-capture hygiene
 legs stay green.
 
+**Test status (2026-12-08, TESTS_RED):** `tests/unit/workbench/transcribe-start-feedback.test.tsx`
+(CC-120.1 ×1 RED + guards ×2 green, CC-120.2 pins green, CC-120.2+120.4 gap leg green, CC-120.5
+pin green) and `tests/unit/transcript/no-speech-empty-state.test.tsx` (CC-120.3 ×2 RED + guards ×3
+green) — RED re-verified by the orchestrator on the pre-builder tree. L5 (test-author, real
+preview build): `e2e/status/transcribe-start-accepted.spec.ts` and
+`e2e/status/transcribe-zero-speech.spec.ts` RED for the right reasons;
+`e2e/status/transcribe-start-failure.spec.ts` GREEN today (the CC-120.2 honest finding — kept as
+pins + the coverage-gap leg).
+
 ## Completion Criteria
 
 - [ ] **CC-120.1** (L2 + L5) An accepted Start closes the popover and the status bar shows the
   run (phase + percent). The download-confirm gate does NOT close the popover. (RED-before: the
   popover stays open on Start.)
 - [ ] **CC-120.2** (L2 + L5) A failed Start (broken shell → `WORKER_BOOT`, or offline missing
-  model → `OFFLINE_MODEL_MISSING`) keeps the popover open with the code inline in `popover-error`
-  within 2 s — never inert-silent. (RED-before: silent / no reason.)
+  model → EngineError CODE `NETWORK` inline in `popover-error`, with the `OFFLINE_MODEL_MISSING`
+  notice as the separate FR-204.2 suggestion surface) keeps the popover open with the code inline
+  within 2 s — never inert-silent. (NOT red-before — test-author verified 2026-12-08: the
+  req-1/2 surfacing fixed 2026-12-06 already satisfies this criterion. These legs are regression
+  pins plus the CC-120.4 broken-shell coverage-gap leg; the builder keeps them green.)
 - [ ] **CC-120.3** (L2 + L5) A replace-mode transcribe completing with 0 segments
-  (`fixtures/audio/silence-10s.wav`) renders the explicit "No speech detected" state on a stable
-  testid — not a blank pane; NOT rendered for a not-yet-transcribed project, align mode, or a
+  (`fixtures/audio/silence-10s.wav`) renders the explicit "No speech detected" state on the
+  pinned `transcript-no-speech` testid — not a blank pane; NOT rendered for a not-yet-transcribed
+  project, align mode, or a
   run with ≥ 1 committed block. (RED-before: blank transcript, no notice.)
 - [ ] **CC-120.4** (L2) Reqs 1–3 regression coverage confirmed sufficient (worker-boot, stale-SW
   self-heal, phantom-filter legs exist and are green); any genuine gap gains a leg. The fixes
