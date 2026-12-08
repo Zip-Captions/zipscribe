@@ -4,11 +4,12 @@ Status: complete
 
 W2 of the 2026-12-06 overnight plan. Closes #50 — transcribe Start feedback: an
 accepted Start closes the popover while the status bar carries the run; the
->100 MB gate is raised and survives (gate ≠ acceptance); failed Starts keep
-the popover open with the coded reason ≤ 2 s (codes-only); zero-speech
-completions render the named "No speech detected" empty state, never a blank
-pane. PR #111 (`991059b..c811e49`, 9 commits) squash-merged; #50 closed with
-the QA-verdict comment. QA verdict: `docs/overnight-reports/qa-pr111.md`.
+
+> 100 MB gate is raised and survives (gate ≠ acceptance); failed Starts keep
+> the popover open with the coded reason ≤ 2 s (codes-only); zero-speech
+> completions render the named "No speech detected" empty state, never a blank
+> pane. PR #111 (`991059b..c811e49`, 9 commits) squash-merged; #50 closed with
+> the QA-verdict comment. QA verdict: `docs/overnight-reports/qa-pr111.md`.
 
 ## Completion criteria
 

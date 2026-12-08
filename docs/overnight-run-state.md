@@ -28,10 +28,11 @@ HIGH/MEDIUM/LOW findings, frozen surfaces byte-identical) + **QA_PASSED** (orche
 Playwright harness — the `qa` subagent is NOT permitted to attempt browsers, user directive;
 scripts `.night/qa-120-{a,c,d}.mjs` run sequentially, solo for the timing floor; all three
 PASS with screenshots + verdict JSON in `.night/qa/`; report `docs/overnight-reports/qa-pr111.md`)
-+ **CI_GREEN** (run `48079245296`: quality ✓ 51m44s incl. criteria traceability — the frozen-harness
-SSIM race did NOT fire; fixtures-verify ✓; preview-deploy ✓). Canonical report
-`docs/overnight-reports/unit-120.md`. This section supersedes the kickoff snapshot in
-RUN IN FLIGHT below.
+
+- **CI_GREEN** (run `48079245296`: quality ✓ 51m44s incl. criteria traceability — the frozen-harness
+  SSIM race did NOT fire; fixtures-verify ✓; preview-deploy ✓). Canonical report
+  `docs/overnight-reports/unit-120.md`. This section supersedes the kickoff snapshot in
+  RUN IN FLIGHT below.
 
 Standing environment notes (still true at W3):
 
@@ -49,7 +50,7 @@ Standing environment notes (still true at W3):
   Fix is a harness-seed candidate, NOT this run's scope.
 - Preview on 4181: `zipprev` screen session; relaunch after any merge with a fresh
   `corepack pnpm build` (`screen -dmS zipprev bash -c 'corepack pnpm run preview --
-  --port 4181 --strictPort >> .night/preview-screen.log 2>&1'`). NEVER 4173/4174/9222.
+--port 4181 --strictPort >> .night/preview-screen.log 2>&1'`). NEVER 4173/4174/9222.
 - Qualify re-sign mechanics: `ZIPSCRIBE_QUALIFY_WRITE=1 corepack pnpm qualify` on a CLEAN
   committed tree; prove ACCEPT with AND without `public/samples`; re-sign LAST after any
   `src/**` change. Hash scope excludes `public/samples`.
