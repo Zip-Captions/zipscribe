@@ -21,6 +21,7 @@ import type { StageController, StageNoticeCode } from '../../app/stage'
 import type { VisualizerRuntime } from '../../app/visualizer-runtime'
 import { VISUALIZER_CSS_SIZE } from '../../app/visualizer-runtime'
 import { createCaptionOverlayRenderer } from '../canvas/caption-renderer'
+import { getCaptionVisibility } from '../canvas/caption-visibility'
 import { speakerPalette } from '../transcript/palette'
 import { createOverlayLayer } from '../canvas/overlay'
 import type { OverlayRenderer } from '../canvas/overlay'
@@ -87,16 +88,28 @@ export function StageMedia({ app, stage, asset, canvasHostRef, overlayRenderer, 
 
   // Overlay layer: ONE subscription (the arbitrator's single rAF loop) feeds
   // the pluggable renderer; geometry keeps object-fit: contain parity.
+  // FR-208.1/FR-208.2 (issue #56): two UI-layer triggers re-render the SAME
+  // layer WITHOUT touching the arbitrator's emission semantics — a
+  // style-slice change (no sample is emitted for style dispatches) and the
+  // ⌘\ caption-visibility flip both call `layer.redraw()` at the current
+  // playhead with the project re-read fresh.
   useEffect(() => {
     if (mediaUrl === null) return
     const host = canvasHostRef.current
     if (host === null) return
+    const visibility = getCaptionVisibility(app)
     const layer = createOverlayLayer({
       host,
       getProject: () => app.project.getState().project,
       subscribe: (cb) => (app.arbitrator === null ? () => undefined : app.arbitrator.subscribe(cb)),
       renderer:
-        overlayRenderer ?? createCaptionOverlayRenderer({ host, speakerPalette, boxEdgeColor: () => getComputedStyle(document.documentElement).getPropertyValue('--border-subtle').trim() || 'rgba(42,47,56,0.9)' }),
+        overlayRenderer ??
+        createCaptionOverlayRenderer({
+          host,
+          speakerPalette,
+          boxEdgeColor: () => getComputedStyle(document.documentElement).getPropertyValue('--border-subtle').trim() || 'rgba(42,47,56,0.9)',
+          isVisible: () => visibility.visible(),
+        }),
     })
     const content = isAudio ? null : { width: asset.width, height: asset.height }
     const fit = (): void => {
@@ -111,7 +124,25 @@ export function StageMedia({ app, stage, asset, canvasHostRef, overlayRenderer, 
       observer.observe(boxRef.current)
     }
     layer.start()
+    // FR-208.1: the project store notifies on EVERY commit (playhead
+    // included); immer keeps the style slice reference for untouched
+    // mutations, so the reference comparison fires EXACTLY on style changes
+    // (style-preset / style-patch / undo of either) — never on seeks/edits.
+    let lastStyle = app.project.getState().project?.style ?? null
+    const unsubscribeStyle = app.project.subscribe(() => {
+      const next = app.project.getState().project?.style ?? null
+      if (Object.is(next, lastStyle)) return
+      lastStyle = next
+      layer.redraw()
+    })
+    // FR-208.2: the ⌘\ flip re-renders immediately — hidden clears to the
+    // no-visible-cues frame, showing redraws the current cue + style. The
+    // hidden state survives style changes (orthogonality: the redraw above
+    // renders through the same visibility gate).
+    const unsubscribeVisibility = visibility.subscribe(() => layer.redraw())
     return () => {
+      unsubscribeStyle()
+      unsubscribeVisibility()
       observer?.disconnect()
       layer.dispose()
     }
