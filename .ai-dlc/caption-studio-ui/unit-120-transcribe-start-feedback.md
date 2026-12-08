@@ -94,7 +94,14 @@ inline within 2 s — never an inert, silent popover.
 - **FR-120.3 (residual a — empty transcript)** A replace-mode transcribe completing with
   `segments.length === 0` and 0 committed blocks renders the canned "No speech detected" state
   on the pinned `transcript-no-speech` testid in the transcript pane. Not rendered for: a
-  not-yet-transcribed project, an align-mode run, or a run that committed ≥ 1 block.
+  not-yet-transcribed project, an align-mode run, or a run that committed ≥ 1 block. The state is
+  keyed on a STICKY per-project completion signal in the jobs slice (set when a replace-mode run
+  completes with 0 segments + 0 blocks; cleared when a new run starts or the project switches) —
+  NOT on the transient `phase === 'completed'` primitive: adversary findings F-1/F-2/F-3
+  (2026-12-08) proved the transient predicate re-blanks the pane after the 20 s completed→idle
+  dwell (`jobs.ts` COMPLETED_TO_IDLE_MS), cannot exclude align runs by kind, and leaks across
+  project switches (the jobs store is app-global). The spec's jobs.ts boundary clause applies
+  ("ONLY if the UI cannot derive it") — the adversary's legs prove it cannot.
 - **FR-120.4 (reqs 1–3 regression)** Confirm the existing coverage rows above are sufficient;
   add a leg ONLY for a genuine gap (e.g. the popover-level phantom filter if unasserted). Do
   NOT re-build the fixes.
@@ -139,7 +146,10 @@ green) — RED re-verified by the orchestrator on the pre-builder tree. L5 (test
 preview build): `e2e/status/transcribe-start-accepted.spec.ts` and
 `e2e/status/transcribe-zero-speech.spec.ts` RED for the right reasons;
 `e2e/status/transcribe-start-failure.spec.ts` GREEN today (the CC-120.2 honest finding — kept as
-pins + the coverage-gap leg).
+pins + the coverage-gap leg). Adversary (eb37cb5): 13 legs — the close effect held all 7 attacks;
+the empty state gained 3 pins + 3 findings (F-1 dwell expiry, F-2 align-kind, F-3 project-switch)
+encoded `test.fails` per the findings convention; the fixer's sticky-signal fix re-points exactly
+those 3 legs (orchestrator-verified).
 
 ## Completion Criteria
 
