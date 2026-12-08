@@ -252,6 +252,12 @@ export function Transcript(props: TranscriptProps): ReactElement {
   // phase; an absent/quiet/non-failed phase renders nothing (a successful or
   // non-diarize run is never painted as a failure).
   const diar = useStoreValue(jobsStore, (state) => state.diar)
+  // unit-120 (FR-120.3, #50-B): the phase terminal drives the honest empty
+  // transcript — 'completed' is the only phase that names a finished run.
+  // SELECT THE PHASE PRIMITIVE, never the view object: setPhase mints a new
+  // view on every job:progress tick, and an object identity would re-render
+  // the whole panel per tick (the zero-re-render doctrine above).
+  const jobPhase = useStoreValue(jobsStore, (state) => state.statusPhase?.phase ?? null)
 
   const [editingBlockId, setEditingBlockId] = useState<string | null>(null)
   const [editingTranslationBlockId, setEditingTranslationBlockId] = useState<string | null>(null)
@@ -312,6 +318,15 @@ export function Transcript(props: TranscriptProps): ReactElement {
   const blocks = project?.blocks ?? NO_BLOCKS
   const speakers = project?.speakers ?? NO_SPEAKERS
   const fps = project?.asset.fps
+
+  // unit-120 (FR-120.3, #50-B): the honest empty transcript — a replace-mode
+  // transcribe that COMPLETED with zero streamed segments and zero committed
+  // blocks. Completion-specific (a not-yet-transcribed project never carries
+  // the 'completed' phase) and replace-specific by construction — an align
+  // run acts on committed blocks (the Align button is disabled at 0 blocks),
+  // so blocks === 0 excludes it. Canned copy only (SECURITY-03): never
+  // transcript-derived.
+  const noSpeechCompleted = jobPhase === 'completed' && segments.length === 0 && blocks.length === 0
 
   const hidden = useMemo(() => new Set<string>([...(hiddenSpeakerIds ?? []), ...hiddenLocal]), [hiddenSpeakerIds, hiddenLocal])
   const hiddenRef = useRef(hidden)
@@ -1085,6 +1100,13 @@ export function Transcript(props: TranscriptProps): ReactElement {
       <div data-testid="transcript-qc-live" className="ts-live" aria-live="polite">
         {qcAnnounce}
       </div>
+      {noSpeechCompleted && (
+        // unit-120 (FR-120.3, #50-B): the named state owns the pane — a blank
+        // transcript after a completed zero-segment run is the dead-run look.
+        <div data-testid="transcript-no-speech" className="ts-no-speech">
+          No speech detected
+        </div>
+      )}
       <div
         ref={scrollRef}
         data-testid="transcript-root"
