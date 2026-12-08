@@ -36,6 +36,16 @@
   cursor: help;
 }
 
+/* unit-120 (FR-120.3, #50-B): the honest empty transcript — a completed
+   replace-mode run with zero segments NAMES its state instead of leaving a
+   blank pane that reads as a dead run. Muted secondary copy (canned, never
+   transcript-derived — SECURITY-03). */
+.ts-no-speech {
+  flex: none;
+  padding: 8px;
+  color: var(--text-secondary);
+}
+
 .ts-root {
   position: relative;
   min-height: 0;

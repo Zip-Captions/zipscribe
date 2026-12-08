@@ -198,6 +198,18 @@ export interface JobsState {
    * and non-diarize runs) → no chip, no status copy.
    */
   diar?: DiarView
+  /**
+   * unit-120 (FR-120.3, #50-B — adversary F-1/F-2/F-3) additive: the STICKY
+   * per-project zero-speech completion signal — the id of the project whose
+   * replace-mode run completed with 0 streamed segments (the transcript
+   * pane's "No speech detected" state). Separate state from the transient
+   * `statusPhase` primitive: it outlives the unit-114 completed→idle dwell
+   * (F-1 — never a blank pane), is stamped ONLY for replace-kind completions
+   * (F-2 — an align run never sets it) and never crosses a project switch
+   * (F-3 — the pane feeds the identity via `setActiveProjectId`). Absent
+   * (frozen hand-built fixtures) → the empty state never renders.
+   */
+  noSpeechProjectId?: string | null
 }
 
 export interface StartTranscribeOptions {
@@ -237,6 +249,15 @@ export interface JobsStore {
    * failure surfaces instead of a silent all-Speaker-1 success. Codes only.
    */
   setDiarFailure?(code: string): void
+  /**
+   * unit-120 (FR-120.3) EXTENDS, optional: the transcript pane feeds the
+   * project it renders — the jobs store is app-global, so the sticky
+   * zero-speech signal is stamped with this identity at a replace completion
+   * and DROPPED when the identity moves (F-3: a project switch must never
+   * carry the previous project's completion). Idempotent; frozen doubles
+   * that predate it simply never feed an identity (no signal, no state).
+   */
+  setActiveProjectId?(projectId: string | null): void
   setCapability(capability: CapabilitySnapshot): void
   setTierNotice(notice: Notice | null): void
   startTranscribe(options: StartTranscribeOptions): void
@@ -343,6 +364,7 @@ const INITIAL_STATE: JobsState = {
   statusPhase: { phase: 'idle', percent: 0, code: null },
   bootError: null,
   errorKind: null,
+  noSpeechProjectId: null,
 }
 
 // unit-114 (FR-114.1): the announced `completed` terminal state is sticky —
@@ -451,6 +473,17 @@ export function createJobsStore(deps: {
   // match — foreign/superseded jobIds never store (the existing done-filter
   // doctrine), and an explicit selection is never overwritten by detection.
   let autoDetectJobId: string | null = null
+
+  // unit-120 (FR-120.3, #50-B — adversary F-1/F-2/F-3): the identity feed
+  // and dispatch-kind bookkeeping for the STICKY per-project zero-speech
+  // signal (`noSpeechProjectId`). The transcript pane feeds the project it
+  // renders via `setActiveProjectId` (the jobs store is app-global — the
+  // completion fact must never cross a project switch, F-3); `lastStartedKind`
+  // gates the done/finalize stamps so an align run never sets the signal
+  // (F-2). The signal is separate state from the transient `statusPhase`,
+  // so it outlives the completed→idle dwell (F-1).
+  let activeProjectId: string | null = null
+  let lastStartedKind: JobKind | null = null
 
   /**
    * Review r1 (finding 3): models whose > 100 MB `model:confirm-required`
@@ -600,6 +633,10 @@ export function createJobsStore(deps: {
     })
     if (phaseLabel === 'failed') return
     setPhase('completed', 100)
+    // unit-120 (FR-120.3): the held run's terminal stamps the sticky
+    // zero-speech signal exactly like the un-held done path below — the
+    // kind gate rides `lastStartedKind` (the held job's own dispatch kind).
+    stampNoSpeechCompletion(lastStartedKind)
     completedTimer = setTimeout(() => {
       completedTimer = undefined
       setPhase('idle', 0)
@@ -761,6 +798,28 @@ export function createJobsStore(deps: {
     })
   }
 
+  /**
+   * unit-120 (FR-120.3, #50-B — adversary F-1/F-2/F-3): stamp the STICKY
+   * per-project zero-speech signal. Set ONLY when ALL hold: the terminal
+   * run was replace-kind (`transcribe` — F-2: an align completion never
+   * sets it, even if a future caller bypasses the UI gates), zero segments
+   * streamed, and the pane's project identity is known (the
+   * `setActiveProjectId` feed). The signal is separate state from the
+   * transient `statusPhase` primitive, so it SURVIVES the unit-114
+   * completed→idle dwell (F-1 — never a blank pane) until the next dispatch
+   * or a project switch clears it (F-3). SECURITY-03: an id and a boolean
+   * fact — never content.
+   */
+  function stampNoSpeechCompletion(kind: JobKind | null): void {
+    if (kind === null || kind === 'align') return
+    if (activeProjectId === null) return
+    if (store.getState().segments.length > 0) return
+    const projectId = activeProjectId
+    store.setState((state) => {
+      state.noSpeechProjectId = projectId
+    })
+  }
+
   /** Re-query the single-source model cache (unit-206) after a completed
    *  download — bounded, code-only (SECURITY-03). */
   function refreshCacheTruth(): void {
@@ -838,6 +897,10 @@ export function createJobsStore(deps: {
         // Auto-detect-tagged, so its differing detection never overwrites.
         const detected = store.getState().running?.jobId === event.jobId && autoDetectJobId === event.jobId ? (event.stats?.language ?? null) : null
         const completed = store.getState().running?.jobId === event.jobId
+        // unit-120 (FR-120.3): the kind THIS terminal belongs to — the
+        // sticky zero-speech stamp gates on it (an align completion never
+        // stamps, F-2).
+        const completedKind = store.getState().running?.kind ?? null
         // unit-09 (FR-09.2/FR-09.5): on a LIVE diar lane the run's terminal
         // is the diarize sub-job's terminal too — `running` stays set (the
         // Start affordance never frees while the lane still works) until the
@@ -861,6 +924,9 @@ export function createJobsStore(deps: {
           // the cache truth re-query consumes the completed download
           // (unit-206 single source — #60's `no model · cache empty` lie).
           setPhase('completed', 100)
+          // unit-120 (FR-120.3): the sticky per-project zero-speech stamp —
+          // replace-kind + 0 segments + a known pane identity (F-1/F-2/F-3).
+          stampNoSpeechCompletion(completedKind)
           completedTimer = setTimeout(() => {
             completedTimer = undefined
             setPhase('idle', 0)
@@ -1034,12 +1100,29 @@ export function createJobsStore(deps: {
         state.tierNotice = notice
       })
     },
+    setActiveProjectId(projectId: string | null): void {
+      if (activeProjectId === projectId) return
+      activeProjectId = projectId
+      // unit-120 (FR-120.3, F-3): the jobs store is app-global — when the
+      // rendered project identity moves, a stamped signal belonging to
+      // another project is dropped; a never-transcribed project never
+      // renders the previous project's completion.
+      const stamped = store.getState().noSpeechProjectId
+      if (stamped !== undefined && stamped !== null && stamped !== projectId) {
+        store.setState((state) => {
+          state.noSpeechProjectId = null
+        })
+      }
+    },
     startTranscribe(options: StartTranscribeOptions): void {
       const displaced = store.getState().running
       const jobId = newJobId()
       const device: Device = store.getState().capability?.tier === 'T1' ? 'webgpu' : 'wasm'
       lastStartedJobId = jobId
       autoDetectJobId = options.language === null ? jobId : null
+      // unit-120 (FR-120.3): the kind the sticky zero-speech stamp gates on
+      // (an align completion never stamps — F-2).
+      lastStartedKind = options.mode === 'align' ? 'align' : 'transcribe'
       // unit-09 (FR-09.4): a fresh dispatch owns a fresh diar sub-job (the
       // previous run's chip/error phase never rides over — retry starts clean).
       resetDiarLifecycle()
@@ -1059,6 +1142,10 @@ export function createJobsStore(deps: {
         state.bootError = null
         // unit-09 (FR-09.4): no chip until THIS run's lane says otherwise.
         state.diar = undefined
+        // unit-120 (FR-120.3): a fresh dispatch clears the sticky zero-
+        // speech signal — a run IN PROGRESS (or any outcome of it) never
+        // carries the previous completion (the P-3 pin).
+        state.noSpeechProjectId = null
       })
       // unit-114 (FR-114.3 / FR-114.5, #50-C broken shell): the app's
       // installed service worker definitively FAILED its install (a worker

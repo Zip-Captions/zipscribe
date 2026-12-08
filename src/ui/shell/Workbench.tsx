@@ -916,6 +916,52 @@ export function Workbench(props: WorkbenchProps): ReactNode {
     }
     popoverJobRef.current = now
   }, [jobsState.running, jobsState.error, jobsState.bootError])
+  // unit-120 (FR-120.1/120.2, #50 residual b — [RULING] 1/2): an ACCEPTED Start
+  // (running null→non-null, no pending >100 MB gate) closes the popover — the
+  // status bar carries the run (#50: Start never stays inert-silent). The
+  // acceptance marker (the ref) is set synchronously at dispatch; the unmount
+  // itself is delivered on the NEXT ANIMATION FRAME, so the close never lands
+  // inside the dispatch's own event/render cycle and a Start that already
+  // failed never closes: the synchronous broken-shell fold
+  // (surfaceBrokenShell) and the offline preflight fast-fail (a microtask)
+  // land before the frame and cancel it through the cleanup below (every
+  // failure path changes a dep), and the frame callback re-reads the store as
+  // a second guard. An OWNED failure after the accepted close (bootError, or
+  // an EngineError the store stamped with its kind — errorKind) RE-OPENS the
+  // popover with the code inline — synchronously in the effect, so the
+  // retry affordance is live by the next interaction; orphan/late errors
+  // (errorKind null) never re-open. The gate is NOT an acceptance: it re-opens
+  // the popover to host its confirmation ([RULING] 1), and confirming closes
+  // again. Align runs own no dismissal — the popover stays mounted through
+  // them (the FR-2.0.2/US-2.0.4 pins). The completion-dismiss effect above
+  // still owns the successful-run close (including a run that ends before the
+  // frame lands — the frame callback defers to it).
+  const acceptedCloseRef = useRef<{ jobId: string } | null>(null)
+  useEffect(() => {
+    const state = jobs.getState()
+    if (state.running !== null) {
+      if (state.pendingConfirmDownload !== null) {
+        if (acceptedCloseRef.current !== null && acceptedCloseRef.current.jobId === state.running.jobId) setPopoverOpen(true)
+        return
+      }
+      if (state.error !== null || state.bootError != null) return
+      if (state.running.kind === 'transcribe') {
+        const jobId = state.running.jobId
+        acceptedCloseRef.current = { jobId }
+        const frame = requestAnimationFrame(() => {
+          const now = jobs.getState()
+          if (now.running === null || now.running.jobId !== jobId) return
+          if (now.pendingConfirmDownload !== null || now.error !== null || now.bootError != null) return
+          setPopoverOpen(false)
+        })
+        return () => cancelAnimationFrame(frame)
+      }
+      acceptedCloseRef.current = null
+      return
+    }
+    const ownedFailure = state.bootError != null || (state.error !== null && state.errorKind !== null)
+    if (ownedFailure && acceptedCloseRef.current !== null) setPopoverOpen(true)
+  }, [jobs, jobsState.running, jobsState.error, jobsState.bootError, jobsState.pendingConfirmDownload])
   const settingsState = useSnapshot(settings)
   const { project: currentProject } = useSnapshot(project)
   const [tab, setTab] = useState<SidebarTab>('subtitles')
