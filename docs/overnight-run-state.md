@@ -68,22 +68,22 @@ Gate status at park:
 - Nothing unpushed except the dirty `opencode.json`. Ledger trail through STEP 1.11 (the
   re-sign) in `docs/overnight-ledger.md`.
 
-### Immediate next steps (exact order) — W1 DONE, resuming at W2
+### Immediate next steps (exact order) — W1 closeout DONE; W2 next
 
-1. `git fetch origin`; read this file + the ledger tail (through STEP 1.14). Main checkout is
-   on `develop` (tip advances with the #107 merge `71e8d3c` + this docs PR).
-2. **Finish W1 closeout** (orchestrator, inline before W2): kill the preview screen session
-   (`screen -S zipprev -X quit`; NEVER touch 4173/4174/9222), prune `.night/review-pr107`
-   (`git worktree remove .night/review-pr107`), delete the merged
-   `ai-dlc/caption-studio-ui/unit-119-error-copy-integrity` branch (local + remote), and write
-   the canonical `docs/overnight-reports/unit-119.md` if missing.
-3. **W2** (`unit-120-transcribe-start-feedback`, #50) per plan § W2: author the unit file on
+1. **W2** (`unit-120-transcribe-start-feedback`, #50) per plan § W2: author the unit file on
    `ai-dlc/caption-studio-ui/unit-120-transcribe-start-feedback` from develop → test-author
    (TESTS_RED) → builder → adversary → PR (`Closes #50`) → review (cap 3) → QA via the harness
    mechanism (the `qa` subagent cannot observe — STEP 1.13) → CI_GREEN → squash-merge → close
    #50 with the QA verdict summary. #50 residuals (QA VERIFICATION SWEEP below): silent 0-rows
    completion `Workbench.tsx:809`; popover-stays-open on Start `TranscribePopover.tsx:160`.
-4. **W7a–d (#90)** past 09:00 UTC → **skippable** per the plan (ledger any skip).
+2. **W7a–d (#90)** past 09:00 UTC → **skippable** per the plan (ledger any skip).
+
+_W1 closeout completed 2026-12-08 (STEP 1.15): preview `zipprev` killed (4173/4174/9222
+untouched); `.night/review-pr107` worktree pruned; merged
+`ai-dlc/caption-studio-ui/unit-119-error-copy-integrity` (local + remote) + superseded
+`unit-119-adversary` (local; legs cherry-picked as `f122f9e`, all 4 files verified in PR #107)
+deleted; canonical `docs/overnight-reports/unit-119.md` written; #65 QA-verdict close comment
+posted; docs PR #109 (qa-pr107.md + run-state) merged → develop `900a830`._
 
 ### Parked-session environment notes
 
