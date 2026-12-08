@@ -126,8 +126,11 @@ on the production preview build, the issue's own methodology: load a captions pr
 (`toDataURL`); click each preset → hash pairwise-distinct 4/4 + distinct from base; `⌘\`
 twice → hash A/B/A (A = drawn cue, B = clean frame); `aria-pressed` observed per click.
 **No-regression legs** (frozen, must stay green WITHOUT edits): the five golden export
-suites (FR-208.4); `e2e/commands/**` + `tests/unit/commands/**` (registry snapshot — the
-`view.captions-toggle` rows are existing, frozen table rows); unit-117's a11y legs.
+suites (FR-208.4); `tests/unit/commands/**` (registry snapshot — the `view.captions-toggle`
+rows are existing, frozen table rows; builder correction 2026-12-08: an earlier draft named
+`e2e/commands/**`, which does not exist — the command surface is L2-gated by
+`tests/unit/commands/**` and the ⌘\ chord is exercised e2e by the CC-208.2 L5 legs);
+unit-117's a11y legs.
 **Byte-identical frozen checks** (assert where feasible + reviewer diff):
 `git diff origin/develop..HEAD -- src/engine/export/overlay.ts
 e2e/export tests/unit/commands/registry.test.ts` is EMPTY. `verify:unit` credits each
