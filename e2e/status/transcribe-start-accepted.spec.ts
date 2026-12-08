@@ -44,7 +44,11 @@ test.describe('CC-120.1 (L5): accepted Start closes the popover; the status bar 
     // answers it. (Absent gate — e.g. an already-warm profile — the leg
     // proceeds; the acceptance contract below is unconditional.)
     const confirm = page.getByTestId('model-download-confirm-button')
-    if (await confirm.isVisible({ timeout: 15_000 }).catch(() => false)) {
+    // isVisible() ignores its timeout and returns immediately (Playwright docs:
+    // class-locator#locator-is-visible) — the gate can raise ~40 ms after
+    // Start, so waitFor is the only correct probe for "did the gate fire".
+    const gateRaised = await confirm.waitFor({ state: 'visible', timeout: 15_000 }).then(() => true, () => false)
+    if (gateRaised) {
       await expect(page.getByTestId('transcribe-popover'), 'the confirm gate is NOT an acceptance — the job has not started ([RULING] 1)').toBeVisible()
       await confirm.click()
     }
