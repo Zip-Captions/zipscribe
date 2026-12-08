@@ -8,8 +8,9 @@ pre-answered table). **First run with the `QA_PASSED` gate**
 (`.agent/overnight-pipeline.md` Adaptation 5): no PR merges without reviewer APPROVE +
 QA pass + CI green; no issue closed before its PR is MERGED. The acting orchestrator MUST
 rewrite this file (and append the ledger) before parking/ending a session, and flip Status
-to COMPLETED when the run truly ends. Last updated: 2026-12-08T03:25Z (W1 COMPLETE — PR
-#107 merged, #65 closed, QA_PASSED via harness; resuming at W2; see CURRENT STATE below).
+to COMPLETED when the run truly ends. Last updated: 2026-12-08T15:09Z (W2 COMPLETE — PR
+#111 merged as develop `2cc01b8`, #50 closed with QA verdict, QA_PASSED via harness;
+resuming at W3; see CURRENT STATE below).
 Live trail:
 `docs/overnight-ledger.md` (gitignored).
 
@@ -18,72 +19,67 @@ Read this FIRST, then the active plan below, then the tail of `docs/overnight-le
 A one-line prompt like "resume where we left off" must be enough: this file + the
 `.agent/AGENTS.md` § Session start / resume protocol carry everything.
 
-## CURRENT STATE — W1 COMPLETE (merged 2026-12-08); resuming at W2
+## CURRENT STATE — W2 COMPLETE (merged 2026-12-08); resuming at W3
 
-**W1 (`unit-119-error-copy-integrity`, PR #107 → #65) is COMPLETE — MERGED** as develop
-**`71e8d3c`** (squash); **#65 auto-CLOSED**. Gate chain green: **REVIEW_PASSED** (R1 APPROVE,
-ledger STEP 1.8) + **QA_PASSED** (Playwright-harness observation — the `qa` subagent could not
-observe interactively, logged STEP 1.13; report `docs/overnight-reports/qa-pr107.md`) +
-**CI_GREEN** (run `47871728515`: quality / fixtures-verify / preview-deploy all pass). The
-"Gate status at park" notes below are the **park-time snapshot, now superseded** (CI re-ran
-green on one honest re-run, QA passed via harness, PR #107 merged). Next: **W2**
-(`unit-120-transcribe-start-feedback`, #50). This section supersedes the kickoff snapshot in
+**W2 (`unit-120-transcribe-start-feedback`, PR #111 → #50) is COMPLETE — MERGED** as develop
+**`2cc01b8`** (squash, 9 commits `991059b..c811e49`); **#50 auto-CLOSED** with the QA-verdict
+close comment. Gate chain green: **REVIEW_PASSED** (reviewer APPROVE @ `4fa77d4`, zero
+HIGH/MEDIUM/LOW findings, frozen surfaces byte-identical) + **QA_PASSED** (orchestrator-run
+Playwright harness — the `qa` subagent is NOT permitted to attempt browsers, user directive;
+scripts `.night/qa-120-{a,c,d}.mjs` run sequentially, solo for the timing floor; all three
+PASS with screenshots + verdict JSON in `.night/qa/`; report `docs/overnight-reports/qa-pr111.md`)
++ **CI_GREEN** (run `48079245296`: quality ✓ 51m44s incl. criteria traceability — the frozen-harness
+SSIM race did NOT fire; fixtures-verify ✓; preview-deploy ✓). Canonical report
+`docs/overnight-reports/unit-120.md`. This section supersedes the kickoff snapshot in
 RUN IN FLIGHT below.
 
-Gate status at park:
+Standing environment notes (still true at W3):
 
-- **REVIEW_PASSED** — reviewer R1 **APPROVE** (1 of cap 3). Findings routed: NIT (stale
-  pre-F1 mechanism comments in the adversary test) → comment-only fix `1166343`; MINOR
-  (`tests/unit/workbench/helpers/mount.tsx` additive `importProjectFile` hook not named in
-  the spec Boundaries — strictly additive, every pre-119 caller byte-identical) → ledger
-  note (STEP 1.8) + PR comment; queue-orphan NIT observation → recorded, no action.
-  [RULING] 2 surgicality tamper-probe verified (flip the replacement back → the degradation
-  leg reddens; restored green). All frozen byte-checks verified absent.
-- **CI: RED at 9a1d3ad — but TRANSIENT, not a code defect.** Run `47871728515`, step
-  "L1–L3 — unit tests with coverage thresholds" failed on `tests/unit/scaffold/redaction.test.ts`
-  (CC-01.10 canary-redaction harness): **"Server answered with HTTP 429 …
-  registry.npmjs.org/pnpm/latest"** — a corepack/npmjs rate-limit inside the harness
-  subprocess. This is NOT the qualification failure (that was fixed earlier in the run:
-  `0bff838` reformatted three co-located `src/engine/audio/**/*.test.ts` files, flipping the
-  `src/**` contentHash; re-signed at `9a1d3ad`, "8/8 RQ criteria pass", 2-line diff — results
-  preserved). The PR does not touch the redaction test and it passed on develop beforehand.
-  **Remedy: one honest re-run `gh run rerun 47871728515 --failed`** (doctrine: transient /
-  flake → single re-run). If the 429 recurs, investigate whether the redaction harness
-  reaches the network BEFORE re-running again — do not blind-re-run twice.
-- **QA_PASSED: BLOCKED (infra), not a deficiency.** The `qa` subagent timed out 3× with
-  "Provider response headers timed out after 300000ms" on the full brief. A minimal-prompt
-  SMOKE TEST returned OK → the agent type is HEALTHY; the timeouts are attributed to prompt
-  size / transient provider load. The last condensed-prompt attempt was cancelled (session
-  ended), not failed. **Next: retry `qa` with a condensed prompt against a fresh preview
-  build.** If it times out again → BLOCKED-to-ledger + morning flag (QA_PASSED cannot be
-  waived).
-- Preview server PID 2937 on port 4181 (build of `0bff838`) — dies on host restart. Relaunch
-  after a fresh `corepack pnpm build`: `nohup corepack pnpm run preview -- --port 4181
---strictPort`. NEVER touch 4173/4174/9222.
-- **`opencode.json` is DIRTY in the working tree** (an out-of-scope permission-config edit;
-  stashed + popped during the re-sign). It is the user's config — governance commit or
-  revert is the user's call. NOT in the qualification-hash scope (root file).
-- Worktree `.night/review-pr107` (detached `f7a9eca`) — prune at closeout
-  (`git worktree remove .night/review-pr107`).
-- Nothing unpushed except the dirty `opencode.json`. Ledger trail through STEP 1.11 (the
-  re-sign) in `docs/overnight-ledger.md`.
+- **`opencode.json` is DIRTY in the working tree** — the user's config, never commit;
+  governance commit or revert is the user's call. Qualify record-write refuses a dirty
+  tree → stash-dance proven twice (`git stash push -m … -- opencode.json` … pop).
+- **node_modules eviction hazard**: iCloud under `~/Documents` partially evicted
+  node_modules mid-run (`ERR_MODULE_NOT_FOUND: @playwright/test`). Repair:
+  `yes | corepack pnpm install` (seconds, from the intact global store). The interactive
+  pnpm purge prompt must be answered with `yes |`.
+- **Frozen-harness race (backlog seed)**: `caption-translation.spec.ts:466`
+  `afterAll(cleanScratch)` wipes the SHARED `.night/export-e2e` scratch while
+  `styling-and-export.spec.ts` J3 (CC-I3.3 burn-in SSIM) extracts frames mid-loop — red
+  under cross-file parallelism, green solo. Latent CI-flake risk (retry-pass detector).
+  Fix is a harness-seed candidate, NOT this run's scope.
+- Preview on 4181: `zipprev` screen session; relaunch after any merge with a fresh
+  `corepack pnpm build` (`screen -dmS zipprev bash -c 'corepack pnpm run preview --
+  --port 4181 --strictPort >> .night/preview-screen.log 2>&1'`). NEVER 4173/4174/9222.
+- Qualify re-sign mechanics: `ZIPSCRIBE_QUALIFY_WRITE=1 corepack pnpm qualify` on a CLEAN
+  committed tree; prove ACCEPT with AND without `public/samples`; re-sign LAST after any
+  `src/**` change. Hash scope excludes `public/samples`.
+- Ledger trail through STEP 2.9 (QA + CI + merge) in `docs/overnight-ledger.md`.
 
-### Immediate next steps (exact order) — W1 closeout DONE; W2 next
+### Immediate next steps (exact order) — W2 closeout DONE; W3 next
 
-1. **W2** (`unit-120-transcribe-start-feedback`, #50) per plan § W2: author the unit file on
-   `ai-dlc/caption-studio-ui/unit-120-transcribe-start-feedback` from develop → test-author
-   (TESTS_RED) → builder → adversary → PR (`Closes #50`) → review (cap 3) → QA via the harness
-   mechanism (the `qa` subagent cannot observe — STEP 1.13) → CI_GREEN → squash-merge → close
-   #50 with the QA verdict summary. #50 residuals (QA VERIFICATION SWEEP below): silent 0-rows
-   completion `Workbench.tsx:809`; popover-stays-open on Start `TranscribePopover.tsx:160`.
+1. **W3** (`unit-121-disabled-contrast-token`, #102) per plan § W3: author the unit file on
+   `ai-dlc/caption-studio-ui/unit-121-disabled-contrast-token` from develop. Pre-authorized
+   [RULING] (owner 2026-12-06): at unit start edit `.ai-dlc/knowledge/design.md:15` to re-pin
+   `--text-disabled: #5c6470` → **`#9aa2ad`** (6.34:1 on `#1c2027`; equals the light-theme
+   token at `workbench.css:53`); ledger entry + both reports record the authorization; the
+   token is frozen at the new value afterwards. Builder edits `src/ui/shell/workbench.css:27`
+   (dark theme) only. Required regression leg: computed-contrast assertion in
+   `e2e/workbench/accessibility.spec.ts` (getComputedStyle + WCAG luminance) on the disabled
+   header buttons ≥ 4.5:1 in empty/loaded/error states. Sweep the other `--text-disabled`
+   consumers (`transcript.css:576`, `workbench.css:114/159/172/740`) — all improve; no
+   per-surface overrides. QA: re-measure the 2026-12-06 procedure (empty state, disabled
+   Transcribe/Export, getComputedStyle + relative luminance) → ≥ 4.5:1; enabled buttons
+   unchanged; screenshots to `.night/qa/`. Then the standard loop: test-author (TESTS_RED) →
+   builder → adversary → PR (`Closes #102`) → review (cap 3) → QA via harness mechanism →
+   CI_GREEN → squash-merge → close #102 with the QA verdict summary.
 2. **W7a–d (#90)** past 09:00 UTC → **skippable** per the plan (ledger any skip).
 
-_W1 closeout completed 2026-12-08 (STEP 1.15): preview `zipprev` killed (4173/4174/9222
-untouched); `.night/review-pr107` worktree pruned; merged
-`ai-dlc/caption-studio-ui/unit-119-error-copy-integrity` (local + remote) + superseded
-`unit-119-adversary` (local; legs cherry-picked as `f122f9e`, all 4 files verified in PR #107)
-deleted; canonical `docs/overnight-reports/unit-119.md` written; #65 QA-verdict close comment
-posted; docs PR #109 (qa-pr107.md + run-state) merged → develop `900a830`._
+_W2 closeout completed 2026-12-08 (STEP 2.9/2.10): preview `zipprev` killed at closeout
+(4173/4174/9222 untouched); `.night/review-120` worktree pruned; merged
+`ai-dlc/caption-studio-ui/unit-120-transcribe-start-feedback` (local + remote) + superseded
+`unit-120-adversary` (local; legs cherry-picked as `eb37cb5`, verified in PR #111) deleted;
+canonical `docs/overnight-reports/unit-120.md` written; #50 QA-verdict close comment posted;
+docs PR (qa-pr111.md + unit-120.md + run-state) merged._
 
 ### Parked-session environment notes
 
