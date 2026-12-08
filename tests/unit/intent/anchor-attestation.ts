@@ -182,4 +182,12 @@ export const CLOSURE_ANCHOR_AUTHORIZED_MODS: readonly string[] = [
   // replacement (recorded: ledger entry + unit report + PR body per the
   // [RULING]).
   'tests/unit/audio-preview/audio-ui.test.tsx',
+  // unit-121 (orchestrator adjudication, unit-121-disabled-contrast-token
+  // #102, plan § W3 REQUIRED regression leg): the computed-contrast legs are
+  // ADDITIVE in e2e/workbench/accessibility.spec.ts — three new CC-121.2
+  // tests in a new describe (same ZIPSCRIBE_CHILD skip guard); the two
+  // frozen CC-101.5 test bodies are byte-identical (builder-verified: the
+  // only deletion is the import-line extension). Falsifiable: any other
+  // M/D/R/C entry still reddens both closure anchors.
+  'e2e/workbench/accessibility.spec.ts',
 ]
