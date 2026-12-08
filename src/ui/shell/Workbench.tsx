@@ -420,12 +420,14 @@ function MediaTab({ asset }: { asset: MediaAsset | null }): ReactNode {
         <dd>{asset.audioCodec ?? '—'}</dd>
         {asset.kind === 'audio' && (
           <>
-            {/* unit-107 CC-107.8: audio card swaps resolution for sample
-                rate / channels (probe-honest em-dash when absent). */}
+            {/* unit-107 CC-107.8 / unit-119 FR-119.5 ([RULING] 2): audio card
+                swaps resolution for sample rate / channels — the probe's real
+                values, or the HONEST "Not reported by container" when the
+                probe genuinely lacked them (never a bare em-dash). */}
             <dt>Sample rate</dt>
-            <dd className="ws-tabular">{asset.sampleRate === undefined ? '—' : `${asset.sampleRate} Hz`}</dd>
+            <dd className="ws-tabular">{asset.sampleRate === undefined ? 'Not reported by container' : `${asset.sampleRate} Hz`}</dd>
             <dt>Channels</dt>
-            <dd className="ws-tabular">{asset.channels === undefined ? '—' : String(asset.channels)}</dd>
+            <dd className="ws-tabular">{asset.channels === undefined ? 'Not reported by container' : String(asset.channels)}</dd>
           </>
         )}
         {asset.kind === 'video' && (
@@ -470,6 +472,10 @@ function ImportReportBanner({ report }: { report: ImportReport }): ReactNode {
 const TOAST_PRIMARY_COPY: Record<string, string> = {
   UNSUPPORTED_TYPE: 'We couldn’t recognize that file type. Video, audio and caption files are supported.',
   UNSUPPORTED_CAPTION: 'That file could not be read as captions — check its format and try again.',
+  // unit-119 (FR-119.1, #65 residual 1): a probe-side rejection of a file
+  // that PASSED intake — human sentence + next step; the frozen CODE rides
+  // the secondary detail line only (SECURITY-03: codes, not file names).
+  UNSUPPORTED_MEDIA: 'That file could not be read as media. Try a different audio or video file.',
   IMPORT_INVALID: 'That project file could not be opened.',
   INTAKE_FAILED: 'The import failed — nothing was loaded.',
   SAMPLE_FAILED: 'The sample clip could not be loaded.',
@@ -1038,23 +1044,69 @@ export function Workbench(props: WorkbenchProps): ReactNode {
   // HUMAN-worded primary line with the frozen CODE only in the secondary
   // detail line (the Toast contract pinned by the unit-111/112 acceptance).
   // The status-bar `job-error` code stays exactly as frozen; the toast is the
-  // never-silent half (role=alert). Scoped to the offline codes ONLY: other
-  // job failures keep their existing surfaces (the intake drop path owns its
-  // toast — an unconditional job-error announcement stole it, CC-109.2).
-  // Edge-triggered per code: one toast per failure, re-armed when the error
-  // slot clears (the next job start).
+  // never-silent half (role=alert). Edge-triggered per code: one toast per
+  // failure, re-armed when the error slot clears (the next job start).
+  // unit-119 (FR-119.1, #65 residual 1 — RULING 1 "extend the job-error
+  // effect with merge semantics"): the scope widens from the offline codes
+  // ONLY to EVERY job:error with NO running job (SM.5, jobs.ts:872-889 —
+  // intake's probe is not a jobs-store job, so a probe-side rejection of a
+  // file that PASSED intake records exactly there) plus the offline
+  // fast-fail. A probe rejection now merges into the visible toast — it
+  // never replaces/steals an intake-rejection toast (CC-109.2 frozen
+  // parity; the merge is why the old scope existed at all). Job errors the
+  // store OWNED (a running transcribe/align job — errorKind set) keep
+  // their existing surfaces: the status bar, the align chip — the intake
+  // drop path owns their toast. The status-bar `job-error` code surface
+  // (unit-114 freeze) is untouched. Edge-trigger + re-arm preserved.
   const jobErrorCode = jobsState.error?.code ?? null
+  const jobErrorKind = jobsState.errorKind ?? null
   const lastJobToastRef = useRef<string | null>(null)
+  // unit-119: useSnapshot's store subscription flushes SYNCHRONOUSLY
+  // (flushSync(sync)) — a probe rejection scripted inside intake's
+  // handleFiles lands BEFORE runIntake's outcome flushSync, whose clean-
+  // flight null branch would clobber it. While an intake flight is in
+  // flight the effect QUEUES the code; runIntake's flushSync merges the
+  // queue with the classification rejections (null branch keeps its frozen
+  // re-arm semantics — a clean flight with nothing queued still clears).
+  // unit-119 F1 (#65, AUDIT_DIRTY): the queue is scoped PER FLIGHT — a
+  // second drop during a suspended flight (a slow large-caption import)
+  // used to let the later-completing flight's ABSOLUTE setToastCodes evict
+  // the codes an earlier flight already announced. Each flight owns a
+  // monotonic token; a code landing during ANY flight queues under the
+  // MOST RECENTLY STARTED in-flight token, and each flight's flushSync
+  // drains ONLY its own queue — so no flight ever announces another
+  // flight's codes, and the outcome flushSync MERGES its own codes into
+  // the visible toast (RULING 1 merge-never-steal) instead of replacing
+  // it. Single-flight behavior is byte-identical: the stack holds one
+  // entry, the queue is that flight's own, and the frozen CC-109.2
+  // ordering (a synchronous probe reply during handleFiles beats the
+  // outcome flushSync; the queue drains exactly once) is preserved.
+  const intakeFlightSeqRef = useRef(0)
+  // In-flight flight tokens in start order — the LAST entry is the
+  // attribution target for a landing code. A flight pops ONLY its own
+  // token, so when a later-started flight completes first, attribution
+  // reverts to the earlier flight still suspended: a code can never be
+  // stranded under a completed flight's queue.
+  const intakeFlightStackRef = useRef<number[]>([])
+  const probeToastQueuesRef = useRef<Map<number, string[]>>(new Map())
   useEffect(() => {
     if (jobErrorCode === null) {
       lastJobToastRef.current = null
       return
     }
-    if (jobErrorCode !== 'NETWORK') return
     if (jobErrorCode === lastJobToastRef.current) return
+    const orphanOrProbe = jobErrorKind === null
+    const offlineFastFail = jobErrorCode === 'NETWORK'
+    if (!orphanOrProbe && !offlineFastFail) return
     lastJobToastRef.current = jobErrorCode
-    setToastCodes([jobErrorCode])
-  }, [jobErrorCode])
+    const token = intakeFlightStackRef.current.at(-1)
+    if (token !== undefined) {
+      const queue = probeToastQueuesRef.current.get(token) ?? []
+      probeToastQueuesRef.current.set(token, [...queue, jobErrorCode])
+      return
+    }
+    setToastCodes((current) => (current === null ? [jobErrorCode] : current.includes(jobErrorCode) ? current : [...current, jobErrorCode]))
+  }, [jobErrorCode, jobErrorKind])
   const [importReport, setImportReport] = useState<ImportReport | null>(null)
   // FR-104.9 (slice D): the caption file whose import dialog is open.
   const [captionDrop, setCaptionDrop] = useState<File | null>(null)
@@ -1136,20 +1188,62 @@ export function Workbench(props: WorkbenchProps): ReactNode {
   // rejections as reason CODES, the latest import as the report. flushSync so
   // the DOM settles before awaiting callers resume (same contract as
   // useSnapshot's store binding).
+  // unit-119 (FR-119.1): the in-flight queue lets the job-error effect hold
+  // codes that land DURING handleFiles (a synchronous probe reply beats this
+  // outcome flushSync); the flushSync merges the queue with the
+  // classification rejections — a second rejection MERGES into the visible
+  // toast, never steals it ([RULING] 1; the frozen CC-109.2 parity leg guards
+  // exactly this ordering). The null branch keeps its frozen re-arm
+  // semantics: a clean flight with nothing queued still clears the toast.
+  // unit-119 F1 (#65): the queue is PER FLIGHT (token below) and the
+  // outcome merge is additive — overlapping flights never evict an
+  // announced code (see the effect's queue comment above).
   async function runIntake(files: readonly File[]): Promise<void> {
+    intakeFlightSeqRef.current += 1
+    const token = intakeFlightSeqRef.current
+    intakeFlightStackRef.current.push(token)
+    probeToastQueuesRef.current.set(token, [])
     try {
       const outcome = await intake.handleFiles(files)
       flushSync(() => {
-        setToastCodes(outcome.rejected.length > 0 ? [...new Set(outcome.rejected.map((entry) => entry.reason))] : null)
+        // Per-flight drain: ONLY this flight's queued codes — an
+        // overlapping flight's queue is drained at ITS OWN flushSync.
+        const queued = probeToastQueuesRef.current.get(token) ?? []
+        probeToastQueuesRef.current.delete(token)
+        const rejected = [...new Set(outcome.rejected.map((entry) => entry.reason))]
+        const codes = rejected.length > 0 ? [...new Set([...rejected, ...queued])] : queued
+        // Merge-never-steal (RULING 1, unit-119 F1): this flight's codes
+        // MERGE into the visible toast — a later-completing flight can
+        // never evict codes an earlier flight (or a late orphan error)
+        // already announced. The FROZEN clean-flight semantics are
+        // preserved: a flight with nothing of its own (no rejections,
+        // nothing queued) still clears the toast (the null branch).
+        setToastCodes((current) => {
+          if (codes.length === 0) return null
+          if (current === null) return codes
+          const merged = [...current]
+          for (const code of codes) {
+            if (!merged.includes(code)) merged.push(code)
+          }
+          return merged
+        })
         setImportReport(outcome.importedCaptions.at(-1)?.report ?? null)
       })
     } catch {
       // IN.9 (adversary adjudication, CC-101.2): a rejecting intake (seam or
       // engine) is announced honestly at the UI boundary — mirror of
       // loadSample's catch — and never escapes as an unhandled rejection.
+      // The flight's OWN queue is drained (a queued code's surface stays
+      // the frozen status-bar `job-error`; it never leaks into a later
+      // flight).
+      probeToastQueuesRef.current.delete(token)
       flushSync(() => {
         setToastCodes(['INTAKE_FAILED'])
       })
+    } finally {
+      // Pop ONLY this flight's token — an overlapping flight keeps its
+      // own attribution (and its own queue) until IT completes.
+      intakeFlightStackRef.current = intakeFlightStackRef.current.filter((entry) => entry !== token)
     }
   }
 
@@ -1547,7 +1641,10 @@ export function Workbench(props: WorkbenchProps): ReactNode {
       </header>
       {exportRun !== null && (
         <div className="ws-export-progress" data-testid="export-progress" role="status">
-          <span data-testid="export-snapshot-version">snapshot v{exportRun.snapshotVersion}</span>
+          {/* unit-119 (FR-119.3, [RULING] 3): the human version line KEEPS the
+              version number (the frozen US-3.2.3 provenance leg reads it) and
+              never prints the internal `snapshot v<digits>` stamp. */}
+          <span data-testid="export-snapshot-version">Built from project snapshot version {exportRun.snapshotVersion}</span>
           {/* FR-207.2 (unit-207): a REAL determinate progressbar —
               aria-valuenow 0…100 from processedSec/totalSec (the unit-114
               doctrine, mirrors job-progressbar) — keeping the %/timecodes

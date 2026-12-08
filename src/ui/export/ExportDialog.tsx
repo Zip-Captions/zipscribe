@@ -228,8 +228,12 @@ export function ExportDialog(props: ExportDialogProps): React.JSX.Element | null
           </p>
         ) : null}
 
+        {/* unit-119 (FR-119.3, [RULING] 3): human version line — keeps the
+            frozen US-3.2.3 provenance number, drops the internal
+            `snapshot v<digits>` stamp (the L5 leg also requires the word
+            "snapshot" to remain). */}
         <footer className="zip-export-foot" data-testid="snapshot-version">
-          snapshot v{String(snapshot.snapshotVersion)}
+          Built from project snapshot version {String(snapshot.snapshotVersion)}
         </footer>
       </div>
     </dialog>

@@ -171,4 +171,15 @@ export const CLOSURE_ANCHOR_AUTHORIZED_MODS: readonly string[] = [
   // amendment is itself legitimately touched).
   'e2e/transcript/import-qc-flow.spec.ts',
   'tests/unit/app/frozen-anchor.test.ts',
+  // unit-119 (orchestrator [RULING] 2, unit-119-error-copy-integrity #65):
+  // the frozen CC-107.8 degradation leg carries the ONE ruling-authorized
+  // test-file edit of this unit — a FAITHFUL replacement asserting the
+  // honest "Not reported by container" copy (strictly stronger: specific
+  // copy instead of any em-dash; the leg still proves "no crash + degrades
+  // honestly when the probe lacked them"). The 44100 Hz pin, the
+  // no-resolution/fps rows, the video-card leg and the codec-row em-dashes
+  // are byte-preserved; the reviewer verifies the diff is exactly this
+  // replacement (recorded: ledger entry + unit report + PR body per the
+  // [RULING]).
+  'tests/unit/audio-preview/audio-ui.test.tsx',
 ]
