@@ -1131,30 +1131,6 @@ export function Transcript(props: TranscriptProps): ReactElement {
           No speech detected
         </div>
       )}
-      {/* unit-123 (FR-123.5, #49 failure-3): the two SIBLING empty states —
-          never replacements for the frozen state above (the [RULING]: the
-          unit-120 sticky no-speech signal takes precedence, so BOTH new
-          states are gated off while it owns the pane). A stable pane (no job
-          in flight — a running job has its own streaming rows) with zero
-          committed blocks splits on the language stamp: `project.language !==
-          null` → the last transcription produced no rows (or they were
-          removed) → `transcript-lost`; `project.language === null` → nothing
-          was ever run → `transcript-no-transcript` + the open-Transcribe CTA.
-          `project === null` renders NEITHER (the pane contract is unchanged).
-          Canned copy only (SECURITY-03). */}
-      {!noSpeechCompleted && running === null && project !== null && blocks.length === 0 && project.language !== null && (
-        <div data-testid="transcript-lost" className="ts-lost">
-          {TRANSCRIPT_LOST_COPY}
-        </div>
-      )}
-      {!noSpeechCompleted && running === null && project !== null && blocks.length === 0 && project.language === null && (
-        <div data-testid="transcript-no-transcript" className="ts-no-transcript">
-          No transcript yet — open Transcribe{' '}
-          <button type="button" data-testid="transcript-open-transcribe" className="ts-toolbar-button" onClick={() => onOpenTranscribe?.()}>
-            Open Transcribe
-          </button>
-        </div>
-      )}
       <div
         ref={scrollRef}
         data-testid="transcript-root"
@@ -1165,6 +1141,39 @@ export function Transcript(props: TranscriptProps): ReactElement {
         onScroll={onScroll}
         onWheel={markScrollIntent}
       >
+        {/* unit-123 (FR-123.5, #49 failure-3): the two empty states — never
+            replacements for the frozen no-speech state above (the [RULING]:
+            the unit-120 sticky no-speech signal takes precedence, so BOTH
+            new states are gated off while it owns the pane). A stable pane
+            (no job in flight — a running job has its own streaming rows)
+            with zero committed blocks splits on the language stamp:
+            `project.language !== null` → the last transcription produced no
+            rows (or they were removed) → `transcript-lost`;
+            `project.language === null` → nothing was ever run →
+            `transcript-no-transcript` + the open-Transcribe CTA.
+            `project === null` renders NEITHER (the pane contract is
+            unchanged). Canned copy only (SECURITY-03).
+            INSIDE the scroll root as its first children (fix round, CI run
+            48264383089): as in-flow siblings BEFORE the scroll root, the
+            mount/unmount moved the scroll root's box ~50 px down and back
+            up inside the PerformanceObserver window — two programmatic
+            layout shifts, over the CC-101.1 0.02 budget. Inside the scroll
+            container the root's box never moves; the states only add or
+            remove content (and they render solely while the pane is empty,
+            so the pixels are identical — top of the pane content area). */}
+        {!noSpeechCompleted && running === null && project !== null && blocks.length === 0 && project.language !== null && (
+          <div data-testid="transcript-lost" className="ts-lost">
+            {TRANSCRIPT_LOST_COPY}
+          </div>
+        )}
+        {!noSpeechCompleted && running === null && project !== null && blocks.length === 0 && project.language === null && (
+          <div data-testid="transcript-no-transcript" className="ts-no-transcript">
+            No transcript yet — open Transcribe{' '}
+            <button type="button" data-testid="transcript-open-transcribe" className="ts-toolbar-button" onClick={() => onOpenTranscribe?.()}>
+              Open Transcribe
+            </button>
+          </div>
+        )}
         <div style={{ height: virtualizer.getTotalSize(), position: 'relative', width: '100%' }}>
           {virtualizer.getVirtualItems().map((item) => {
             const block = item.index < visible.length ? visible[item.index] : undefined
