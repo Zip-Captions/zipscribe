@@ -7,18 +7,19 @@
 // Deliberately unregistered here:
 //  * translate.cycle-view — handler arrives with unit-302 (dispatch of an
 //    unhandled id is the registry's documented no-op, registry.ts);
-//  * view.captions-toggle — caption overlay rendering/preview is Intent 3
-//    (the shell only reserves the canvas overlay layer), so the binding is
-//    the documented no-op until that intent lands;
 //  * view.shortcuts-overlay — the overlay mount is the ShortcutsOverlay/
 //    Workbench owner (frozen seam, unit105-api-contract.d.ts); the chord
 //    resolves through the registry either way.
+// unit-208 (issue #56): view.captions-toggle is NO LONGER a no-op — Intent 3
+// landed (unit-201/202), so the handler registers below and the frozen
+// `Meta+\` / `Ctrl+\` rows go live (design.md:127).
 // `platform` is accepted for CmdOrCtrl-aware consumers (overlay glyphs);
 // chord resolution itself reads the event's modifier flags in useCommands,
 // so no handler here branches on it.
 
 import { useEffect, useRef } from 'react'
 import type { EditorApp } from '../../state/history'
+import { getCaptionVisibility } from '../canvas/caption-visibility'
 import type { CommandPlatform } from './keyspec'
 import { detectPlatform } from './keyspec'
 import { registerCommandHandler } from './registry'
@@ -80,6 +81,16 @@ export function useEditorCommands(app: EditorApp | undefined, deps: EditorComman
       }),
       registerCommandHandler('view.save-snapshot', () => {
         onSaveRef.current?.()
+      }),
+      registerCommandHandler('view.captions-toggle', () => {
+        // FR-208.2 (issue #56 / design.md:127): VIEW state only — flips the
+        // stage preview between the drawn cue and the clean frame. No undo
+        // step, no project.style/history mutation (unit-118 undo-scope
+        // doctrine); the StageMedia wiring redraws the layer at the current
+        // playhead. Orthogonal to style: the flip survives preset clicks and
+        // style changes. The registry's frozen `not-editing` guard stays on
+        // the existing rows (no new binding — registry-snapshot doctrine).
+        getCaptionVisibility(app).toggle()
       }),
     ]
     return () => {

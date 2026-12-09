@@ -20,6 +20,11 @@ export interface CaptionRendererDeps {
   boxEdgeColor?: () => string
   /** preview track override: 'source' (default) or a translation language */
   getTrack?: () => string
+  /** FR-208.2 (⌘\ visibility): when it reads false the canvas renders the
+   *  CLEAN frame — the clear + early-return path below, byte-identical to the
+   *  `visible.length === 0` no-visible-cues frame (spec Risks: clean-frame
+   *  hash definition). Absent = always visible (frozen default behavior). */
+  isVisible?: () => boolean
   /** test hook: invoked after each fonts.ready re-render */
   onFontsReady?: (render: () => void) => void
 }
@@ -77,6 +82,10 @@ export function createCaptionOverlayRenderer(deps: CaptionRendererDeps): Overlay
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0) // drawCaptions works in CSS px
+    // FR-208.2: hidden (⌘\) stops drawing — the frame above (cleared, same
+    // transform state) IS the no-visible-cues frame; the early return makes
+    // the clean frame equal to it by construction, never a half-draw.
+    if (deps.isVisible !== undefined && !deps.isVisible()) return
     const t = lastPlayhead
     const visible = lastProject.blocks.filter((b) => b.start <= t && t < b.end)
     if (visible.length === 0) return

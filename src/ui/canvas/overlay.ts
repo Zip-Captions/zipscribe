@@ -14,6 +14,12 @@
 // `requestAnimationFrame`; it renders from `SyncArbitrator.subscribe` samples
 // (every flushed frame while playing, plus synchronously on seek). The canvas
 // is pointer-events pass-through (clicks reach the stage/video underneath).
+//
+// FR-208.1 (issue #56) EXTENDS the layer with `redraw()`: a style/preset
+// dispatch emits NO arbitrator sample, so the UI layer (StageMedia) calls
+// `redraw()` on a style-slice change — the layer re-renders at the LAST
+// SAMPLED playhead with the project re-read FRESH. The arbitrator's emission
+// semantics stay untouched (unit-103 shared rAF).
 
 import type { Project, Seconds } from '../../engine/model'
 
@@ -79,6 +85,8 @@ export interface OverlayLayer {
   setRenderer(renderer: OverlayRenderer): void
   fitTo(contentBox: Box, content: Box | null): StageGeometry
   start(): void
+  /** FR-208.1: re-render at the last sampled playhead with the project re-read fresh (the style-change redraw trigger; no-op before the first sample). */
+  redraw(): void
   stop(): void
   dispose(): void
 }
@@ -110,6 +118,10 @@ export function createOverlayLayer(deps: OverlayLayerDeps): OverlayLayer {
   let geometry: StageGeometry | null = null
   let unsubscribe: (() => void) | null = null
   let disposed = false
+  /** FR-208.1: the last sampled playhead — `redraw()` re-renders at it (the
+   *  trigger fires WITHOUT a seek/playback event, so the sample is the only
+   *  playhead source). Null before the first sample: redraw is a no-op. */
+  let lastPlayhead: Seconds | null = null
 
   const stop = (): void => {
     unsubscribe?.()
@@ -145,9 +157,16 @@ export function createOverlayLayer(deps: OverlayLayerDeps): OverlayLayer {
     start(): void {
       if (disposed || unsubscribe !== null) return
       unsubscribe = deps.subscribe((playhead) => {
+        lastPlayhead = playhead
         const project = deps.getProject()
         if (project !== null) renderer.render(playhead, project)
       })
+    },
+    redraw(): void {
+      if (disposed || lastPlayhead === null) return
+      const project = deps.getProject()
+      if (project === null) return
+      renderer.render(lastPlayhead, project)
     },
     stop,
     dispose(): void {
