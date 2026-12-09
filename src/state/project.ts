@@ -65,6 +65,21 @@ function defaultProjectName(assetName: string): string {
 }
 
 /**
+ * FR-122.3 (CC-122.3): the no-project rename no-op is dev-visible instead of
+ * silent — a STATIC message (SECURITY-03: the name and all user content are
+ * never interpolated into logs). Shared by BOTH `setProjectName`
+ * implementations: this shell store (the frozen 101 contract surface the
+ * unit legs pin) AND the editor-app composition's project slice
+ * (history.ts — the LIVE path the UI and the e2e bridge ride, the same
+ * silent no-op that rooted the CC-204.8 offline-autosave race hardened in
+ * #93). No state change, no throw, no undo step (the null path never
+ * commits — the name stays outside history as today).
+ */
+export function warnRenameWithoutProject(): void {
+  console.warn('setProjectName: no project open — rename ignored')
+}
+
+/**
  * Build the initial project from a probed asset (unit-102 slice A extraction:
  * `createProjectStore` and `createEditorApp` share ONE construction path —
  * the app-composed store's `createProject` must produce the identical shape).
@@ -107,6 +122,14 @@ export function createProjectStore(deps: { clock: { now(): number } }): ProjectS
       return project !== null && project.blocks.length >= 1
     },
     setProjectName(name: string): void {
+      // FR-122.3: the null-project no-op was silent (the root of the
+      // CC-204.8 offline-autosave race, #93 class 2) — it is now a
+      // dev-visible static warning, no commit. The with-project path below
+      // is byte-behavior-identical (one commit: name + updatedAt).
+      if (store.getState().project === null) {
+        warnRenameWithoutProject()
+        return
+      }
       store.setState((state) => {
         if (state.project === null) return
         state.project.name = name

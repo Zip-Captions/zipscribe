@@ -36,7 +36,7 @@ import type { CommandId, CommandPayloads, CommandReject, EditorCommand, BlockEdi
 import type { EditorStore, EditorUiStateInternal } from './editor'
 import { createInitialEditorState, makeEditorActions } from './editor'
 import type { ProjectStore } from './project'
-import { buildProjectFromAsset } from './project'
+import { buildProjectFromAsset, warnRenameWithoutProject } from './project'
 import { newUuid } from './ids'
 
 export type { Blockizer, SpeakerEngine } from './commands'
@@ -204,6 +204,16 @@ export function createEditorApp(deps: EditorAppDeps): EditorApp {
       return current !== null && current.blocks.length >= 1
     },
     setProjectName(name) {
+      // FR-122.3 (CC-122.3): THIS is the live project slice (the UI, the e2e
+      // bridge and launch-queue all ride `createEditorApp`) — the same
+      // static dev-visible warning as project.ts's shell store, for the same
+      // silent-null-no-op that rooted the CC-204.8 race (#93 class 2). The
+      // with-project commit below is byte-behavior-identical (name +
+      // updatedAt; the null path commits nothing — no history step).
+      if (store.getState().project === null) {
+        warnRenameWithoutProject()
+        return
+      }
       commit((root) => {
         if (root.project === null) return
         root.project.name = name
