@@ -174,3 +174,29 @@ US-303.1 As the owner, translate→review→export works as one scripted journey
 4. A final summary (also your closing message): counts by verdict/severity, the blockers
    first with one-line descriptions + issue links, anything you could not assess and why,
    and the report path. This summary is what the owner reads.
+
+---
+
+## Agent rule — operate from the live DOM before instructing (unit-123, #49)
+
+> Added by unit-123 (2026-12-09); append-only — everything above is untouched.
+
+An agent asked to operate this app — or to write instructions for a human or
+another agent to operate it — must first read the LIVE DOM of the running app
+(the accessibility tree and/or the `data-testid` attributes of the rendered
+page) and derive every control name, location and step from what it sees
+there. Never instruct from source fragments, stale notes, or a mental model
+of "how such apps look."
+
+The rule exists because of issue #49: an agent driving the live app invented
+controls that do not exist ("Panels" chevron, "right sidebar", Languages as a
+header tab) because its mental model came from code reading and stale notes
+rather than the rendered UI — and the owner could not complete the core
+journeys from the UI alone.
+
+`docs/user-guide.md` is the companion artifact: its controls block is a
+machine-readable contract pinned to the live DOM by a doc-lint leg
+(`e2e/docs/user-guide.spec.ts` + the pure parser
+`e2e/docs/user-guide-controls.ts`), and the leg fails the moment a documented
+control disappears or its name drifts. When the guide and your DOM reading
+disagree, the DOM wins — record the disagreement as a finding.
