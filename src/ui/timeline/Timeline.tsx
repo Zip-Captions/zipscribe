@@ -85,6 +85,22 @@ interface Bundle {
   createTarget: ((widthPx: number, heightPx: number, dpr: number) => DrawTarget) | undefined
   palette: TimelinePalette | undefined
   dpr: number
+  /** FR-122.1: a viewport change asked for the content-sized backing store to
+   *  be re-derived — the coalesced frame callback truth-resets the canvas
+   *  right before the paint that renders into it, OFF the input task. */
+  sizeSyncPending: boolean
+  /** FR-122.1 origin scope: set by the keydown `timeline.zoom-in/out` handlers
+   *  for ONE synchronous `viewport.set` so `onViewport` defers the backing-store
+   *  re-derivation + the panel bump OFF the keydown task. Wheel pan/⌘+wheel
+   *  zoom and every other viewport change leave it false and keep the
+   *  synchronous commit (the frozen perf gate's wheel categories measure there —
+   *  those paths stay byte-identical). `ViewportState.set` always notifies
+   *  synchronously, so the handler's `true` is always consumed by the
+   *  `onViewport` fired inside `zoomIn()`/`zoomOut()` — it never leaks. */
+  deferViewportCommit: boolean
+  /** The mount effect's content-size sync (browser path only); null outside
+   *  the mount (jsdom L2 path and after unmount). */
+  syncCanvasSize: (() => void) | null
 }
 
 /** Default DrawTarget: the canvas 2D context, props delegated to ctx/canvas. */
@@ -169,10 +185,14 @@ export function Timeline(props: TimelineProps): ReactElement {
   const [snapState, setSnapState] = useState(snapEnabled)
   const [announce, setAnnounce] = useState('')
   // Viewport changes are app state like any store commit — the panel's
-  // DOM-derived surface (the content-sized canvas host) re-renders
-  // synchronously, the same flushSync-on-notify doctrine the shell's store→React
-  // bindings use (Workbench/Timeline useSnapshot). Keeps input→render latency
-  // honest under the INP-style perf contract (CC-103.4).
+  // DOM-derived surface re-renders on every viewport change. FR-122.1: the
+  // bump BATCHES (React auto-batching) instead of flushSync-ing inside the
+  // input task — the synchronous DOM truth of a zoom (the content-sized
+  // canvas host) is established by the coalesced frame's syncCanvasSize
+  // right before the paint that renders into it, so the keydown task carries
+  // only the state move + dirty flags + frame scheduling. The `useSnapshot`
+  // store→React binding above keeps its flushSync-on-notify doctrine
+  // (store commits outside act() must show synchronously) — untouched.
   const [, bumpViewportRender] = useState(0)
   const rootRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -210,6 +230,9 @@ export function Timeline(props: TimelineProps): ReactElement {
       createTarget: props.createTarget,
       palette: props.palette,
       dpr: props.dpr ?? 1,
+      sizeSyncPending: false,
+      deferViewportCommit: false,
+      syncCanvasSize: null,
     }
   }
   const bundle = bundleRef.current
@@ -241,6 +264,16 @@ export function Timeline(props: TimelineProps): ReactElement {
     bundle.frameId = rafs.request(() => {
       bundle.frameRequested = false
       bundle.frameId = null
+      // FR-122.1: a viewport change since the last frame re-derives the
+      // content-sized backing store HERE — the dpr-scaled realloc is the
+      // canvas truth-reset the paint below renders into, one frame after the
+      // state move and OFF the input task (the frozen gate observes the state
+      // move, not the realloc). Only viewport changes set the flag: store/
+      // gesture frames must never realloc (renderer.resize resets the bitmap).
+      if (bundle.sizeSyncPending) {
+        bundle.sizeSyncPending = false
+        bundle.syncCanvasSize?.()
+      }
       bundle.renderer?.renderNow(buildRenderState())
     })
   }
@@ -292,14 +325,19 @@ export function Timeline(props: TimelineProps): ReactElement {
       const hostPx = Math.max(1, el?.clientWidth ?? 800)
       const cap = Math.max(1, Math.floor(BACKING_STORE_MAX_PX / (b.dpr || 1)))
       const next = Math.max(1, Math.min(cap, Math.max(hostPx, Math.ceil(duration * pps))))
-      // The backing store is (re)derived from the viewport on EVERY viewport
-      // change — the dpr-scaled reallocation is the canvas truth-reset the
-      // next coalesced paint renders into (the perf spec pins a measurably
-      // real input→state round-trip per interaction; an identical-dimension
-      // assign is the cheap honest path when only t0 moved).
+      // FR-122.1: content-sized backing store = duration × pxPerSec CSS px,
+      // clamped below the backing-store ceiling. Callers: the COALESCED FRAME
+      // callback (the deferred keydown ⌘=/⌘− zoom — `onViewport` armed
+      // `sizeSyncPending`, so the keydown task never reallocs), the initial
+      // mount, the onStore blocks-change path, the ResizeObserver host-resize
+      // path, and the SYNCHRONOUS onViewport path (wheel pan / ⌘+wheel zoom /
+      // fit — byte-identical to before the fix). The dpr-scaled reallocation is
+      // the canvas truth-reset the next coalesced paint renders into; an
+      // identical-dimension assign is the cheap honest path when only t0 moved.
       canvas.style.width = `${next}px`
       b.renderer?.resize(next, LANE_HEIGHT_PX, b.dpr)
     }
+    b.syncCanvasSize = syncCanvasSize
     if (browserSized) syncCanvasSize()
     else b.renderer?.resize(size.widthPx, size.heightPx, b.dpr)
 
@@ -324,7 +362,9 @@ export function Timeline(props: TimelineProps): ReactElement {
       if (next.blocks !== prev.blocks || next.selection !== prev.selection) {
         b.renderer?.invalidate('blocks')
         b.renderer?.invalidate('handles')
-        if (next.blocks !== prev.blocks) syncCanvasSize()
+        if (next.blocks !== prev.blocks) {
+          syncCanvasSize()
+        }
         dirty = true
       }
       if (next.playhead !== prev.playhead) {
@@ -340,11 +380,34 @@ export function Timeline(props: TimelineProps): ReactElement {
     }
     // Viewport changes move EVERYTHING (ruler ticks, blocks, playhead) and
     // the zoom re-sizes the content canvas; one coalesced frame covers all.
+    // FR-122.1 ORIGIN SCOPE — the keydown ⌘=/⌘− zoom commit (`deferViewportCommit`
+    // armed by the timeline.zoom-in/out handlers) carries ONLY what must happen
+    // before the state move is observable: arm the pending backing-store
+    // re-derivation (the frame callback truth-resets the canvas right before its
+    // paint), dirty every layer, schedule the frame, and let the panel bump
+    // BATCH (React auto-batching — no flushSync, no realloc inside the keydown
+    // task). Every OTHER viewport change (wheel pan, ⌘+wheel zoom, fit, program-
+    // matic) keeps the byte-identical synchronous commit — `syncCanvasSize()` +
+    // `flushSync` bump — because the frozen perf gate's wheelPan/wheelZoom
+    // categories measure input→state there and a fully-deferred wheel task
+    // lands inside one 100 µs clock quantum (docs/spikes/
+    // 2026-12-01-frozen-e2e-flake-determinism.md). The `useSnapshot` store→React
+    // binding keeps its flushSync-on-notify doctrine untouched; the viewport
+    // bump is this listener's own concern.
     const onViewport = (): void => {
-      syncCanvasSize()
-      b.renderer?.invalidate()
-      requestFrame()
-      flushSync(() => bumpViewportRender((n) => n + 1))
+      const defer = b.deferViewportCommit
+      b.deferViewportCommit = false
+      if (defer) {
+        b.sizeSyncPending = true
+        b.renderer?.invalidate()
+        requestFrame()
+        bumpViewportRender((n) => n + 1)
+      } else {
+        syncCanvasSize()
+        b.renderer?.invalidate()
+        requestFrame()
+        flushSync(() => bumpViewportRender((n) => n + 1))
+      }
     }
     const unsubscribes = [app.project.subscribe(onStore), b.viewport.subscribe(onViewport)]
     requestFrame() // initial paint (all layers dirty)
@@ -384,6 +447,9 @@ export function Timeline(props: TimelineProps): ReactElement {
       if (b.frameId !== null) rafs.cancel(b.frameId)
       b.frameRequested = false
       b.frameId = null
+      b.sizeSyncPending = false
+      b.deferViewportCommit = false
+      b.syncCanvasSize = null
       b.renderer?.dispose()
       b.renderer = null
     }
@@ -449,9 +515,15 @@ export function Timeline(props: TimelineProps): ReactElement {
         c.trimEndToPlayhead()
       }),
       registerCommandHandler('timeline.zoom-in', () => {
+        // FR-122.1 origin scope: the keydown ⌘=/⌘− commit defers the
+        // backing-store re-derivation + panel bump off this task. `zoomIn()`'s
+        // `viewport.set` fires `onViewport` synchronously, which consumes the
+        // flag (set ALWAYS notifies — no leak, no safety net needed).
+        bundle.deferViewportCommit = true
         c.zoomIn()
       }),
       registerCommandHandler('timeline.zoom-out', () => {
+        bundle.deferViewportCommit = true
         c.zoomOut()
       }),
       registerCommandHandler('timeline.zoom-fit', () => {
