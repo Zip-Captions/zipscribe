@@ -1162,12 +1162,12 @@ export function Transcript(props: TranscriptProps): ReactElement {
             remove content (and they render solely while the pane is empty,
             so the pixels are identical — top of the pane content area). */}
         {!noSpeechCompleted && running === null && project !== null && blocks.length === 0 && project.language !== null && (
-          <div data-testid="transcript-lost" className="ts-lost">
+          <div data-testid="transcript-lost" role="listitem" className="ts-lost">
             {TRANSCRIPT_LOST_COPY}
           </div>
         )}
         {!noSpeechCompleted && running === null && project !== null && blocks.length === 0 && project.language === null && (
-          <div data-testid="transcript-no-transcript" className="ts-no-transcript">
+          <div data-testid="transcript-no-transcript" role="listitem" className="ts-no-transcript">
             No transcript yet — open Transcribe{' '}
             <button type="button" data-testid="transcript-open-transcribe" className="ts-toolbar-button" onClick={() => onOpenTranscribe?.()}>
               Open Transcribe
