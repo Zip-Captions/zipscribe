@@ -8,9 +8,9 @@ pre-answered table). **First run with the `QA_PASSED` gate**
 (`.agent/overnight-pipeline.md` Adaptation 5): no PR merges without reviewer APPROVE +
 QA pass + CI green; no issue closed before its PR is MERGED. The acting orchestrator MUST
 rewrite this file (and append the ledger) before parking/ending a session, and flip Status
-to COMPLETED when the run truly ends. Last updated: 2026-12-08T19:28Z (W3 COMPLETE — PR
-#113 merged as develop `5638654`, #102 closed with QA verdict, QA_PASSED via harness;
-resuming at W4; see CURRENT STATE below).
+to COMPLETED when the run truly ends. Last updated: 2026-12-09T00:45Z (W4 COMPLETE — PR
+#115 merged as develop `ef8e3a5`, #56 closed with QA verdict, QA_PASSED via harness +
+visual-verifier; resuming at W5; see CURRENT STATE below).
 Live trail:
 `docs/overnight-ledger.md` (gitignored).
 
@@ -19,24 +19,22 @@ Read this FIRST, then the active plan below, then the tail of `docs/overnight-le
 A one-line prompt like "resume where we left off" must be enough: this file + the
 `.agent/AGENTS.md` § Session start / resume protocol carry everything.
 
-## CURRENT STATE — W3 COMPLETE (merged 2026-12-08); resuming at W4
+## CURRENT STATE — W4 COMPLETE (merged 2026-12-09); resuming at W5
 
-**W3 (`unit-121-disabled-contrast-token`, PR #113 → #102) is COMPLETE — MERGED** as develop
-**`5638654`** (squash, 7 commits `2055178..4f5eeb7`); **#102 auto-CLOSED** with the QA-verdict
-close comment. Gate chain green: **REVIEW_PASSED** (reviewer APPROVE @ `1c5be6c`, zero
-HIGH/MEDIUM, one LOW backlog seed — `scripts/make-screenshots.ts:21` stale embedded token
-snapshot; the post-approve `4f5eeb7` is a docs-only prettier fix, no re-review round) +
-**QA_PASSED** (orchestrator-run Playwright harness `.night/qa-121.mjs` re-measured the EXACT
-2026-12-06 procedure on the production preview build, viewport 1200×757: Transcribe/Export
-**6.34:1** (was 2.73), project-name **6.90:1**, enabled ⋯ menu invariant unchanged, 8/8
-checks; report `docs/overnight-reports/qa-pr113.md`) +
+**W4 (`unit-208-overlay-preview-style-sync`, PR #115 → #56) is COMPLETE — MERGED** as develop
+**`ef8e3a5`** (squash, 6 commits `7afb14e..ae9f2a0`); **#56 auto-CLOSED** with the QA-verdict
+close comment. Gate chain green: **REVIEW_PASSED** (reviewer APPROVE @ `ae9f2a0`, zero
+HIGH/MEDIUM, one LOW — the ledger lacked the re-sign entry; resolved by ledger STEP 4.4) +
+**QA_PASSED** (orchestrator-run harness `.night/qa-208.mjs` re-ran issue #56's own procedure
+on the production preview build: 4/4 preset hashes pairwise-distinct + distinct from base,
+⌘\ A/B/A byte-identical return, clean frame 0-ink === the no-visible-cues frame,
+aria-pressed matrix ×4, 11/11 checks; independent visual-verifier 5/5; report
+`docs/overnight-reports/qa-pr115.md`) + **CI_GREEN** (run `48182200565`: quality ✓ ~1h28m
+incl. criteria traceability crediting CC-208.1–.4; fixtures-verify ✓). Canonical report
+`docs/overnight-reports/unit-208.md`. This section supersedes the kickoff snapshot in RUN IN
+FLIGHT below.
 
-- **CI_GREEN** (run `48125095606`: quality ✓ 1h25m26s incl. criteria traceability — the
-  frozen-harness SSIM race did NOT fire again; fixtures-verify ✓; preview-deploy ✓).
-  Canonical report `docs/overnight-reports/unit-121.md`. This section supersedes the kickoff
-  snapshot in RUN IN FLIGHT below.
-
-Standing environment notes (still true at W4):
+Standing environment notes (still true at W5):
 
 - **`opencode.json` is DIRTY in the working tree** — the user's config, never commit;
   governance commit or revert is the user's call. Qualify record-write refuses a dirty
@@ -56,41 +54,43 @@ Standing environment notes (still true at W4):
 - Qualify re-sign mechanics: `ZIPSCRIBE_QUALIFY_WRITE=1 corepack pnpm qualify` on a CLEAN
   committed tree; prove ACCEPT with AND without `public/samples`; re-sign LAST after any
   `src/**` change. Hash scope excludes `public/samples`.
-- Ledger trail through STEP 3.4 (QA + CI + merge + closeout) in `docs/overnight-ledger.md`.
+- Ledger trail through STEP 4.6 (W4: spec → TESTS_RED → builder → adversary AUDIT_CLEAN →
+  re-sign → review → QA → CI → merge → closeout) in `docs/overnight-ledger.md`.
 - **Docs-CI gap lesson (W3)**: docs-only PRs skip CI (paths-ignore) → prettier drift in
   `docs/**` merges unchecked (W2's #112 drifted; #113's L0 formatting reddened at 57s,
   fixed `4f5eeb7`). **Always `prettier --check` (write to fix) docs files before committing
   docs meta.** Backlog seed: scope the formatting step out of paths-ignore.
 
-### Immediate next steps (exact order) — W3 closeout DONE; W4 next
+### Immediate next steps (exact order) — W4 closeout DONE; W5 next
 
-1. **W4** (`unit-208-overlay-preview-style-sync`, #56) per plan § W4: author the unit file on
-   `ai-dlc/styling-and-export/unit-208-overlay-preview-style-sync` from develop. NOT LANDED —
-   full fix. Measured (UX review, HEAD `7819d70`): form fields change per preset 4/4 but the
-   `caption-canvas` data-URL hash is identical for base + all 4 presets
-   (`1104x621: -278796374:60774`); `⌘\` twice → hash unchanged (the canvas DOES redraw for
-   other changes, e.g. `Ctrl+Alt+3`); preset buttons have no `aria-pressed`. Root either:
-   overlay never draws the active cue, or it ignores the style slice — ROOT-CAUSE FIRST
-   (`CaptionOverlay`/`caption-canvas` draw path vs style-slice subscription; `design.md`
-   mandates `⌘\` toggles preview caption visibility — `useEditorCommands.ts:10-12` documents
-   a no-op today). **[RULING]**: bind `⌘\` to preview-caption visibility per design.md;
-   preset buttons expose selected state (`aria-pressed`). Acceptance: L5 preset-distinctness
-   leg — cue parked inside cue 2 → click each preset → canvas hash pairwise-distinct 4/4 +
-   distinct from base; `⌘\` toggles between hashed-visual and clean-frame (hash A/B/A);
-   preset click sets `aria-pressed`; export path untouched (golden export suites stay green).
-   Evidence: `docs/ux-review-evidence/2026-11-27/J-05` + `J-12c/measurements.json`; repro
-   drivers `.night/ux-J-05.mjs`, `.night/ux-J-12c.mjs`. QA: same procedure in the live app
-   (Style tab → each preset → distinct canvas; `⌘\` twice; `aria-pressed` observed),
-   screenshots per preset. Then the standard loop: test-author (TESTS_RED) → builder →
-   adversary → PR (`Closes #56`) → review (cap 3) → QA via harness mechanism → CI_GREEN →
-   squash-merge → close #56 with the QA verdict summary.
-2. **W7a–d (#90)** past 09:00 UTC → **skippable** per the plan (ledger any skip).
+1. **W5** (`unit-122-zoom-commit-latency`, #95) per plan § W5: author the unit file on
+   `ai-dlc/caption-studio-ui/unit-122-zoom-commit-latency` from develop. SRC-SIDE perf
+   unit: at constant 6× CDP CPU-throttle the zoomKey input→state p95 is 15.5–17.9 ms vs
+   frozen `P95_BUDGET_MS = 16`. **[RULING]** (reaffirms #93 doctrine): the frozen e2e
+   gate, budget, estimator and non-vacuity are byte-untouchable — profile the ⌘= / ⌘−
+   handler → timeline state commit path (`src/state/jobs.ts` zoom commit,
+   `ui/timeline/**` hittest/commit, reducer synchronous work) and remove work from the
+   critical path (defer, memo, or split the commit). Target: clears 16 ms with headroom
+   under sustained 6× (measure with the existing harness OUTSIDE the frozen spec; report
+   numbers under Measurements). Also in scope (frozen-src follow-up from #93):
+   `src/state/project.ts:111` `setProjectName` silent no-op when `project === null` →
+   explicit guard/warning (dev-visible, no user-copy regression); tiny additive change,
+   same unit. QA: zoom interaction feels right in the live app (10k-block fixture,
+   keyboard focus on the timeline, 20 presses, no dropped/queued input after keyup,
+   visible ruler re-graduation); renaming with no project open is a visible no-op (warned,
+   not silent). Perf numbers verified by e2e/measurement evidence in the report — QA
+   confirms the UX invariants. Then the standard loop: spec → test-author (TESTS_RED) →
+   builder → adversary → PR (`Closes #95`) → review (cap 3) → QA via harness → CI_GREEN →
+   squash-merge → close #95 with the QA verdict summary.
+2. **W6** (`unit-123-user-guide-discoverability`, #49) — depends on W2's empty-state
+   vocabulary (landed); plan § W6.
+3. **W7a–d (#90)** past 09:00 UTC → **skippable** per the plan (ledger any skip).
 
-_W3 closeout completed 2026-12-08 (STEP 3.4): preview `zipprev-w3` killed at closeout
-(4173/4174/9222 untouched); `.night/review-121` worktree pruned; merged
-`ai-dlc/caption-studio-ui/unit-121-disabled-contrast-token` (local + remote) deleted;
-canonical `docs/overnight-reports/unit-121.md` written; #102 QA-verdict close comment posted;
-docs PR (qa-pr113.md + unit-121.md + run-state) merged._
+_W4 closeout completed 2026-12-09 (STEP 4.6): preview `zipprev-w4` killed at closeout
+(4173/4174/9222 untouched); `.night/review-208` worktree pruned; merged
+`ai-dlc/styling-and-export/unit-208-overlay-preview-style-sync` (local + remote) deleted;
+canonical `docs/overnight-reports/unit-208.md` written; #56 QA-verdict close comment posted;
+docs PR (qa-pr115.md + unit-208.md + run-state) merged._
 
 ### Parked-session environment notes
 
