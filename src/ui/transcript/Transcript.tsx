@@ -77,6 +77,8 @@ export interface TranscriptProps {
   hiddenSpeakerIds?: readonly string[]
   /** FR-104.8 align: remembered transcribe prefs (language/model) for `startTranscribe({ mode:'align' })`; defaults to the tier model. */
   settings?: SettingsStore
+  /** unit-123 (FR-123.5, #49 failure-3): the never-run empty state's CTA opens the Transcribe popover. Additive — Workbench wires it to its popover state at the render site; frozen mounts omit it. */
+  onOpenTranscribe?: () => void
 }
 
 // The clamped row box is 20 px (transcript.css) — the estimate IS the true
@@ -136,6 +138,14 @@ const QC_COPY: Record<QcIssueCode, (issue: QcIssue) => string> = {
 /** DOM bound for the issue list (the chip shows the TRUE count; a 10k-issue
  *  list must never flood the DOM — the perf row-count budget philosophy). */
 const MAX_ISSUE_ITEMS = 50
+
+/** unit-123 (FR-123.5, #49 failure-3): the lost-state canned copy (SECURITY-03
+ *  — never project-derived strings). The language-stamped signal has TWO
+ *  honest readings — a past run that never produced a transcript, and blocks
+ *  deliberately deleted afterwards — so the copy states only the observable
+ *  truth (zero rows) plus the disjunction, and offers the re-run action; it
+ *  never claims irreversible loss. */
+const TRANSCRIPT_LOST_COPY = 'This project has no transcript rows — the last transcription didn’t produce any, or existing rows were removed afterwards. Run Transcribe again to build a new transcript.'
 
 interface Readable<T> {
   getState(): T
@@ -237,7 +247,7 @@ function strictSpanIdAt(blocks: readonly CaptionBlock[], playhead: Seconds): str
 }
 
 export function Transcript(props: TranscriptProps): ReactElement {
-  const { app, rafs, jobs, heightPx, hiddenSpeakerIds, settings } = props
+  const { app, rafs, jobs, heightPx, hiddenSpeakerIds, settings, onOpenTranscribe } = props
   const jobsStore = jobs ?? IDLE_JOBS
 
   const project = useStoreValue(app.project, (state) => state.project)
@@ -1119,6 +1129,30 @@ export function Transcript(props: TranscriptProps): ReactElement {
         // transcript after a completed zero-segment run is the dead-run look.
         <div data-testid="transcript-no-speech" className="ts-no-speech">
           No speech detected
+        </div>
+      )}
+      {/* unit-123 (FR-123.5, #49 failure-3): the two SIBLING empty states —
+          never replacements for the frozen state above (the [RULING]: the
+          unit-120 sticky no-speech signal takes precedence, so BOTH new
+          states are gated off while it owns the pane). A stable pane (no job
+          in flight — a running job has its own streaming rows) with zero
+          committed blocks splits on the language stamp: `project.language !==
+          null` → the last transcription produced no rows (or they were
+          removed) → `transcript-lost`; `project.language === null` → nothing
+          was ever run → `transcript-no-transcript` + the open-Transcribe CTA.
+          `project === null` renders NEITHER (the pane contract is unchanged).
+          Canned copy only (SECURITY-03). */}
+      {!noSpeechCompleted && running === null && project !== null && blocks.length === 0 && project.language !== null && (
+        <div data-testid="transcript-lost" className="ts-lost">
+          {TRANSCRIPT_LOST_COPY}
+        </div>
+      )}
+      {!noSpeechCompleted && running === null && project !== null && blocks.length === 0 && project.language === null && (
+        <div data-testid="transcript-no-transcript" className="ts-no-transcript">
+          No transcript yet — open Transcribe{' '}
+          <button type="button" data-testid="transcript-open-transcribe" className="ts-toolbar-button" onClick={() => onOpenTranscribe?.()}>
+            Open Transcribe
+          </button>
         </div>
       )}
       <div

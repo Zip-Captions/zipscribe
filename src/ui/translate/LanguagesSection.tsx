@@ -49,6 +49,8 @@ export interface LanguagesSectionProps {
   onImportTranslation?: (language: string) => void
   /** A source language override (tests); defaults to the project language. */
   source?: string
+  /** unit-123 (FR-123.4, #49 failure-2): the empty-state CTA opens the Transcribe popover (the spoken-language setting `transcribe-language-select` lives there). Additive — Workbench wires it to its popover state at the render site; frozen mounts omit it. */
+  onOpenTranscribe?: () => void
 }
 
 interface Readable<S> {
@@ -70,7 +72,7 @@ function useStoreValue<S, V>(store: Readable<S>, select: (state: S) => V): V {
   return value
 }
 
-export function LanguagesSection({ app, jobs, onImportTranslation, source }: LanguagesSectionProps): ReactElement {
+export function LanguagesSection({ app, jobs, onImportTranslation, source, onOpenTranscribe }: LanguagesSectionProps): ReactElement {
   const project = useStoreValue(app.project, (s) => s.project)
   const state = useStoreValue(jobs, (s) => s)
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -108,6 +110,14 @@ export function LanguagesSection({ app, jobs, onImportTranslation, source }: Lan
     return (
       <section aria-label="Languages" className="lang-section">
         <p className="lang-empty">Transcribe or set a source language to enable translation.</p>
+        {/* unit-123 (FR-123.4, #49 failure-2): the frozen copy stays, but the
+            state becomes ACTIONABLE — the CTA opens the Transcribe popover
+            where the spoken language (transcribe-language-select) lives, so
+            the empty state no longer reads as "feature missing". Renders ONLY
+            in this empty branch (an imported track beats it — FR-112.4). */}
+        <button type="button" data-testid="languages-open-transcribe" className="zip-btn" onClick={() => onOpenTranscribe?.()}>
+          Open Transcribe
+        </button>
       </section>
     )
   }

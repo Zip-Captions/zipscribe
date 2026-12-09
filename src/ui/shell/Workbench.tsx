@@ -1795,7 +1795,7 @@ export function Workbench(props: WorkbenchProps): ReactNode {
                 ))}
               </div>
               {tab === 'subtitles' && (
-                <div role="tabpanel" id="tabpanel-subtitles" aria-labelledby="tab-subtitles" className="ws-tabpanel">
+                <div role="tabpanel" id="tabpanel-subtitles" data-testid="tabpanel-subtitles" aria-labelledby="tab-subtitles" className="ws-tabpanel">
                   {/* unit-110 CC-110.8 (#52): SINGLE transcript surface — the
                       unit-104 dual mount (unit-101 TranscriptPane + unit-104
                       Transcript, both role=list, mounted together) is collapsed
@@ -1805,7 +1805,7 @@ export function Workbench(props: WorkbenchProps): ReactNode {
                       `streaming-segment-row` rows + the FR-104.6 skeleton
                       itself). Without the transport the reserved unit-101
                       streaming-only pane renders alone, as before. */}
-                  {transport !== undefined && transport.rafs !== undefined ? <Transcript app={transport.app} rafs={transport.rafs} jobs={jobs} settings={settings} /> : <TranscriptPane segments={jobsState.segments} />}
+                  {transport !== undefined && transport.rafs !== undefined ? <Transcript app={transport.app} rafs={transport.rafs} jobs={jobs} settings={settings} onOpenTranscribe={() => setPopoverOpen(true)} /> : <TranscriptPane segments={jobsState.segments} />}
                   {transport !== undefined && (
                     <LanguagesSection
                       app={transport.app}
@@ -1817,6 +1817,7 @@ export function Workbench(props: WorkbenchProps): ReactNode {
                             }
                           : undefined
                       }
+                      onOpenTranscribe={() => setPopoverOpen(true)}
                     />
                   )}
                   {/* FR-204.2 (unit-204, offline.spec CC-204.2): with NO
@@ -1852,7 +1853,7 @@ export function Workbench(props: WorkbenchProps): ReactNode {
                 </div>
               )}
               {tab === 'media' && (
-                <div role="tabpanel" id="tabpanel-media" aria-labelledby="tab-media" className="ws-tabpanel">
+                <div role="tabpanel" id="tabpanel-media" data-testid="tabpanel-media" aria-labelledby="tab-media" className="ws-tabpanel">
                   {/* unit-113 (FR-113.3 #58): an activated BLANK row renders the
                       media-tab empty copy — never a probed-looking asset card
                       for the previous project's fingerprint. */}
@@ -1914,7 +1915,7 @@ export function Workbench(props: WorkbenchProps): ReactNode {
                 </div>
               )}
               {tab === 'style' && (
-                <div role="tabpanel" id="tabpanel-style" aria-labelledby="tab-style" className="ws-tabpanel">
+                <div role="tabpanel" id="tabpanel-style" data-testid="tabpanel-style" aria-labelledby="tab-style" className="ws-tabpanel">
                   {STYLE_TAB_ENABLED && transport !== undefined ? <StyleTab app={transport.app} /> : <p className="ws-empty">Styling arrives in Intent 3.</p>}
                 </div>
               )}

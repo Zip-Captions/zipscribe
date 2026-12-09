@@ -707,3 +707,25 @@
   color: var(--bg-app);
   font-weight: 600;
 }
+
+/* unit-123 (FR-123.5, #49 failure-3): the two sibling empty states of the
+   frozen no-speech state — a language-stamped zero-row project ("lost") and
+   the never-run project with its open-Transcribe CTA. Same muted-secondary
+   convention as ts-no-speech; canned copy only (SECURITY-03). The CTA button
+   rides the existing .ts-toolbar-button vocabulary (no new button CSS).
+   APPENDED AT THE END OF FILE on purpose: the frozen CC-121.1 contract pins
+   exact line coordinates of the rules above, so nothing here may shift them. */
+.ts-lost {
+  flex: none;
+  padding: 8px;
+  color: var(--text-secondary);
+}
+
+.ts-no-transcript {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  color: var(--text-secondary);
+}
