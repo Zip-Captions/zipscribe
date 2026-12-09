@@ -1805,7 +1805,11 @@ export function Workbench(props: WorkbenchProps): ReactNode {
                       `streaming-segment-row` rows + the FR-104.6 skeleton
                       itself). Without the transport the reserved unit-101
                       streaming-only pane renders alone, as before. */}
-                  {transport !== undefined && transport.rafs !== undefined ? <Transcript app={transport.app} rafs={transport.rafs} jobs={jobs} settings={settings} onOpenTranscribe={() => setPopoverOpen(true)} /> : <TranscriptPane segments={jobsState.segments} />}
+                  {transport !== undefined && transport.rafs !== undefined ? (
+                    <Transcript app={transport.app} rafs={transport.rafs} jobs={jobs} settings={settings} onOpenTranscribe={() => setPopoverOpen(true)} />
+                  ) : (
+                    <TranscriptPane segments={jobsState.segments} />
+                  )}
                   {transport !== undefined && (
                     <LanguagesSection
                       app={transport.app}
