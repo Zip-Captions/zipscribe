@@ -8,9 +8,9 @@ pre-answered table). **First run with the `QA_PASSED` gate**
 (`.agent/overnight-pipeline.md` Adaptation 5): no PR merges without reviewer APPROVE +
 QA pass + CI green; no issue closed before its PR is MERGED. The acting orchestrator MUST
 rewrite this file (and append the ledger) before parking/ending a session, and flip Status
-to COMPLETED when the run truly ends. Last updated: 2026-12-09T00:45Z (W4 COMPLETE — PR
-#115 merged as develop `ef8e3a5`, #56 closed with QA verdict, QA_PASSED via harness +
-visual-verifier; resuming at W5; see CURRENT STATE below).
+to COMPLETED when the run truly ends. Last updated: 2026-12-09T06:15Z (W5 COMPLETE — PR
+#117 merged as develop `7811081`, #95 closed with QA verdict, QA_PASSED via harness +
+visual-verifier; resuming at W6; see CURRENT STATE below).
 Live trail:
 `docs/overnight-ledger.md` (gitignored).
 
@@ -19,22 +19,23 @@ Read this FIRST, then the active plan below, then the tail of `docs/overnight-le
 A one-line prompt like "resume where we left off" must be enough: this file + the
 `.agent/AGENTS.md` § Session start / resume protocol carry everything.
 
-## CURRENT STATE — W4 COMPLETE (merged 2026-12-09); resuming at W5
+## CURRENT STATE — W5 COMPLETE (merged 2026-12-09); resuming at W6
 
-**W4 (`unit-208-overlay-preview-style-sync`, PR #115 → #56) is COMPLETE — MERGED** as develop
-**`ef8e3a5`** (squash, 6 commits `7afb14e..ae9f2a0`); **#56 auto-CLOSED** with the QA-verdict
-close comment. Gate chain green: **REVIEW_PASSED** (reviewer APPROVE @ `ae9f2a0`, zero
-HIGH/MEDIUM, one LOW — the ledger lacked the re-sign entry; resolved by ledger STEP 4.4) +
-**QA_PASSED** (orchestrator-run harness `.night/qa-208.mjs` re-ran issue #56's own procedure
-on the production preview build: 4/4 preset hashes pairwise-distinct + distinct from base,
-⌘\ A/B/A byte-identical return, clean frame 0-ink === the no-visible-cues frame,
-aria-pressed matrix ×4, 11/11 checks; independent visual-verifier 5/5; report
-`docs/overnight-reports/qa-pr115.md`) + **CI_GREEN** (run `48182200565`: quality ✓ ~1h28m
-incl. criteria traceability crediting CC-208.1–.4; fixtures-verify ✓). Canonical report
-`docs/overnight-reports/unit-208.md`. This section supersedes the kickoff snapshot in RUN IN
-FLIGHT below.
+**W5 (`unit-122-zoom-commit-latency`, PR #117 → #95) is COMPLETE — MERGED** as develop
+**`7811081`** (squash, 5 commits `0aedd16..88f0f5f`); **#95 auto-CLOSED** with the
+QA-verdict close comment. Gate chain green: **REVIEW_PASSED** (reviewer APPROVE @
+`88f0f5f`, **zero findings** — own mutation proof) + **QA_PASSED** (orchestrator-run
+harness `.night/qa-122.mjs`: 20/20 real ⌘=/⌘− presses commit at 10k blocks, no
+dropped/queued input, ruler re-grades, rename guard warns statically / applies via UI —
+9/9 checks; independent visual-verifier 3/3; report `docs/overnight-reports/qa-pr117.md`)
 
-Standing environment notes (still true at W5):
+- **CI_GREEN** (run `48233691527`, ~59 min incl. criteria traceability). **Perf
+  (CC-122.1 [MANUAL]): median p95 13.30 → 2.45 ms at sustained 6× (margin ~+13.5 vs the
+  frozen 16 ms)** via origin-scoped deferral — wheel paths byte-identical, frozen perf spec
+  green unedited. Canonical report `docs/overnight-reports/unit-122.md`. This section
+  supersedes the kickoff snapshot in RUN IN FLIGHT below.
+
+Standing environment notes (still true at W6):
 
 - **`opencode.json` is DIRTY in the working tree** — the user's config, never commit;
   governance commit or revert is the user's call. Qualify record-write refuses a dirty
@@ -54,43 +55,42 @@ Standing environment notes (still true at W5):
 - Qualify re-sign mechanics: `ZIPSCRIBE_QUALIFY_WRITE=1 corepack pnpm qualify` on a CLEAN
   committed tree; prove ACCEPT with AND without `public/samples`; re-sign LAST after any
   `src/**` change. Hash scope excludes `public/samples`.
-- Ledger trail through STEP 4.6 (W4: spec → TESTS_RED → builder → adversary AUDIT_CLEAN →
-  re-sign → review → QA → CI → merge → closeout) in `docs/overnight-ledger.md`.
+- Ledger trail through STEP 5.6 (W5: spec → TESTS_RED → builder → adversary AUDIT_CLEAN →
+  re-sign → review APPROVE → QA → CI → merge → closeout) in `docs/overnight-ledger.md`.
 - **Docs-CI gap lesson (W3)**: docs-only PRs skip CI (paths-ignore) → prettier drift in
   `docs/**` merges unchecked (W2's #112 drifted; #113's L0 formatting reddened at 57s,
   fixed `4f5eeb7`). **Always `prettier --check` (write to fix) docs files before committing
   docs meta.** Backlog seed: scope the formatting step out of paths-ignore.
 
-### Immediate next steps (exact order) — W4 closeout DONE; W5 next
+### Immediate next steps (exact order) — W5 closeout DONE; W6 next
 
-1. **W5** (`unit-122-zoom-commit-latency`, #95) per plan § W5: author the unit file on
-   `ai-dlc/caption-studio-ui/unit-122-zoom-commit-latency` from develop. SRC-SIDE perf
-   unit: at constant 6× CDP CPU-throttle the zoomKey input→state p95 is 15.5–17.9 ms vs
-   frozen `P95_BUDGET_MS = 16`. **[RULING]** (reaffirms #93 doctrine): the frozen e2e
-   gate, budget, estimator and non-vacuity are byte-untouchable — profile the ⌘= / ⌘−
-   handler → timeline state commit path (`src/state/jobs.ts` zoom commit,
-   `ui/timeline/**` hittest/commit, reducer synchronous work) and remove work from the
-   critical path (defer, memo, or split the commit). Target: clears 16 ms with headroom
-   under sustained 6× (measure with the existing harness OUTSIDE the frozen spec; report
-   numbers under Measurements). Also in scope (frozen-src follow-up from #93):
-   `src/state/project.ts:111` `setProjectName` silent no-op when `project === null` →
-   explicit guard/warning (dev-visible, no user-copy regression); tiny additive change,
-   same unit. QA: zoom interaction feels right in the live app (10k-block fixture,
-   keyboard focus on the timeline, 20 presses, no dropped/queued input after keyup,
-   visible ruler re-graduation); renaming with no project open is a visible no-op (warned,
-   not silent). Perf numbers verified by e2e/measurement evidence in the report — QA
-   confirms the UX invariants. Then the standard loop: spec → test-author (TESTS_RED) →
-   builder → adversary → PR (`Closes #95`) → review (cap 3) → QA via harness → CI_GREEN →
-   squash-merge → close #95 with the QA verdict summary.
-2. **W6** (`unit-123-user-guide-discoverability`, #49) — depends on W2's empty-state
-   vocabulary (landed); plan § W6.
-3. **W7a–d (#90)** past 09:00 UTC → **skippable** per the plan (ledger any skip).
+1. **W6** (`unit-123-user-guide-discoverability`, #49) per plan § W6: author the unit
+   file on `ai-dlc/caption-studio-ui/unit-123-user-guide-discoverability` from develop.
+   Depends on W2's empty-state vocabulary (LANDED — build on "No speech detected", don't
+   fork it). Scope: (1) `docs/user-guide.md` — walkthroughs of the three core journeys
+   (intake→transcribe, translate, style→export) naming **only controls that verifiably
+   exist** on the current build: a doc-lint or e2e leg parses every documented control
+   label/testid and asserts it against the live DOM (fails if a documented control
+   vanishes — the #49 "agent invented a Panels button" failure class). (2) Languages
+   empty state gets an actionable CTA into the spoken-language setting (Transcribe
+   popover), not just "Transcribe or set a source language…". (3) Transcript empty states
+   distinguish **"No transcript yet — open Transcribe"** vs project-has-transcript-lost,
+   per W2's vocabulary. (4) Agent rule "drive from the live DOM (a11y tree/data-testids)
+   before instructing" → record in `docs/ops/ux-review-agent-brief.md` (builder cannot
+   edit `.agent/**`; do NOT put it there). QA: execute `docs/user-guide.md` top-to-bottom
+   against the preview build exactly as written — every named control found and
+   operable, journeys complete; Languages CTA reaches the setting; both transcript empty
+   states render distinctly. `[MANUAL]`: first-run read of the guide = owner morning
+   item, never self-ticked. Then the standard loop: spec → test-author (TESTS_RED) →
+   builder → adversary → PR (`Closes #49`) → review (cap 3) → QA via harness → CI_GREEN
+   → squash-merge → close #49 with the QA verdict summary.
+2. **W7a–d (#90)** past 09:00 UTC → **skippable** per the plan (ledger any skip).
 
-_W4 closeout completed 2026-12-09 (STEP 4.6): preview `zipprev-w4` killed at closeout
-(4173/4174/9222 untouched); `.night/review-208` worktree pruned; merged
-`ai-dlc/styling-and-export/unit-208-overlay-preview-style-sync` (local + remote) deleted;
-canonical `docs/overnight-reports/unit-208.md` written; #56 QA-verdict close comment posted;
-docs PR (qa-pr115.md + unit-208.md + run-state) merged._
+_W5 closeout completed 2026-12-09 (STEP 5.6): preview `zipprev-w5` killed at closeout
+(4173/4174/9222 untouched); `.night/review-122` worktree pruned; merged
+`ai-dlc/caption-studio-ui/unit-122-zoom-commit-latency` (local + remote) deleted;
+canonical `docs/overnight-reports/unit-122.md` written; #95 QA-verdict close comment
+posted; docs PR (qa-pr117.md + unit-122.md + run-state) merged._
 
 ### Parked-session environment notes
 
