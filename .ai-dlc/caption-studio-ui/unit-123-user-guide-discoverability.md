@@ -68,8 +68,12 @@ empty states, and records the "drive from the live DOM before instructing" agent
   live DOM before writing): `drop-zone` (`Workbench.tsx:577`), `transcribe-button`
   (`:1631`), `transcribe-popover` / `transcribe-language-select` / `transcribe-start-button`
   (`TranscribePopover.tsx:81/84/156`), `export-button` (`:1673`), tabs
-  `tab-subtitles` / `tab-media` / `tab-style` + `tabpanel-*` (`:1798/1855/1917`),
-  `languages-add` / `languages-source` (`LanguagesSection.tsx:119/130`). The guide may
+   `tab-subtitles` / `tab-media` / `tab-style` (testids via template literal
+   `Workbench.tsx:1780`; the `id="tab-*"` attributes are frozen). The panels carried
+   ONLY `id="tabpanel-*"` (`:1798/1855/1917`) — no testid existed; this unit adds
+   `data-testid="tabpanel-*"` additively (deviation D1, accepted at build: the doc-lint
+   leg waits on them; `id=`/aria/`getElementById` pins frozen),
+   `languages-add` / `languages-source` (`LanguagesSection.tsx:119/130`). The guide may
   name a control **only** after seeing it in the live DOM.
 
 ### [RULING — from the plan `docs/ops/overnight-plan-2026-12-06.md` § W6; do NOT re-decide]
@@ -202,8 +206,9 @@ Test titles carry the CC id from day one (`test('CC-123.x: …')`) so
 - **Frozen / do-not-touch**: unit-120 sticky signal + "No speech detected" copy +
   `transcript-no-speech` testid; existing testids `transcribe-button`,
   `transcribe-popover`, `transcribe-language-select`, `transcribe-start-button`,
-  `languages-add`, `languages-source`, `drop-zone`, `export-button`, `tab-*`,
-  `tabpanel-*`; `src/engine/**`; `src/state/jobs.ts` (`recordProjectLanguage` call
+   `languages-add`, `languages-source`, `drop-zone`, `export-button`, the `tab-*`
+   testids, the `id="tabpanel-*"` attributes + their `getElementById` pins;
+   `src/engine/**`; `src/state/jobs.ts` (`recordProjectLanguage` call
   sites); `src/state/services/persistence.ts`; all frozen perf specs and goldens.
 - **No new dependencies. No `.agent/**` edits. No user-facing copy outside the canned
   strings pinned here (SECURITY-03).**
