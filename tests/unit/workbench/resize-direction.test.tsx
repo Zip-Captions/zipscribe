@@ -28,8 +28,17 @@ function drag(handle: HTMLElement, dx: number, dy: number): void {
   fireEvent.pointerUp(handle, { pointerId: 1, clientX: 100 + dx, clientY: 100 + dy })
 }
 
-describe('CC-127: resize handle direction (issue #127)', () => {
-  test('CC-127.1: the timeline handle follows the cursor — down shrinks, up grows; the MIN_TIMELINE_PX clamp holds', async () => {
+// Each describe LEADS with its own full CC-ID token: the junit reporter's test
+// name is `describe > test`, and verify-criteria credits a criterion only from
+// a title whose LEADING token is a full `CC-word.number` (junit-trust.ts
+// citationsOf). A bare `CC-127:` group prefix (no `.digit`) leads NEITHER the
+// vitest nor the playwright name and silently zeroes the credit — the shape
+// pinned by tests/unit/scaffold/verify-criteria-e2e-backing.test.ts. The e2e
+// sibling spec keeps a PROSE describe on purpose so these criteria stay
+// vitest-creditable (the L5 legs are genuine real-browser evidence, not the
+// CI credit gate).
+describe('CC-127.1: the timeline handle follows the cursor (issue #127)', () => {
+  test('CC-127.1: drag down shrinks, drag up grows; the MIN_TIMELINE_PX clamp holds', async () => {
     const { settings } = await mountWorkbench({ project: {} })
     const handle = screen.getByTestId('resize-handle-timeline')
     const px = (): number => settings.getState().panels.timelinePx
@@ -43,8 +52,10 @@ describe('CC-127: resize handle direction (issue #127)', () => {
     drag(handle, 0, 200) // far below → clamped
     expect(px(), 'undersized drag clamps to MIN_TIMELINE_PX').toBe(MIN_TIMELINE_PX)
   })
+})
 
-  test('CC-127.2: the sidebar handle keeps its sign — right widens, left shrinks with the MIN_SIDEBAR_PX clamp', async () => {
+describe('CC-127.2: the sidebar handle keeps its sign (issue #127)', () => {
+  test('CC-127.2: drag right widens, drag left shrinks with the MIN_SIDEBAR_PX clamp', async () => {
     const { settings } = await mountWorkbench({ project: {} })
     const handle = screen.getByTestId('resize-handle-sidebar')
     const px = (): number => settings.getState().panels.sidebarPx

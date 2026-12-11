@@ -94,6 +94,24 @@ be). After the one-line region-signed fix: L2 15/15 (direction suite + frozen `w
 + `settings` legs, zero edits), L5 2/2 solo
 (`.night/pw-127-direction.log`).
 
+**Credit-traceability fix (2026-12-11, PR #131 CI run 48837670441):** the first CI pass was
+green on every step (L0 lint/typecheck/spec-lint/format, L1–L3 vitest, build, bundle, L4–L5
+Playwright) EXCEPT `criteria traceability`, which credited **0** to CC-127.1/.2. Root cause: the
+junit test name is `describe › test` and `verify-criteria` credits a criterion only from a title
+whose LEADING token is a full `CC-word.number` (`scripts/lib/junit-trust.ts` `citationsOf`). The
+group describe was `CC-127: …` — `CC-127` has no `.digit`, so it led NEITHER the vitest nor the
+playwright name and silently zeroed the credit (the shape pinned by
+`tests/unit/scaffold/verify-criteria-e2e-backing.test.ts`). Fix: the **vitest** describes now lead
+with their own valid `CC-127.1:`/`CC-127.2:` tokens (the deterministic L2 suite is the credit
+gate), and the **e2e** describe is deliberately PROSE (`resize handle direction (issue #127) —
+real-browser evidence`) so it does NOT lead-cite — keeping both criteria vitest-creditable rather
+than gating their credit on the heavy chromium sweep. The L5 legs remain genuine real-browser
+evidence (re-verified 2/2). Confirmed end-to-end through the real machinery: `playwrightBackedIds`
+excludes CC-127.1/.2 (e2e `specLeadingCitations` = `[]`), and `countCitations` over the vitest junit
+cases credits each ×1. No re-sign needed — the qualification `contentHash` covers `src/**`,
+`public/**` (non-generated), `models/**`, `package.json`, `pnpm-lock.yaml`; these edits touch only
+`tests/`+`e2e/` (qualification-check ACCEPT, `a6116865…`).
+
 **L5** (`e2e/workbench/resize-direction.spec.ts`, new additive file, `seededShell` pattern
 from `e2e/workbench/accessibility.spec.ts` — `?ziptest=1` +
 `__zipWorkbenchBridge.openProject(MEDIA_ASSET)`): real-mouse drag on
