@@ -9,10 +9,10 @@ pre-answered table). **First run with the `QA_PASSED` gate**
 (`.agent/overnight-pipeline.md` Adaptation 5): no PR merges without reviewer APPROVE +
 QA pass + CI green; no issue closed before its PR is MERGED. The acting orchestrator MUST
 rewrite this file (and append the ledger) before parking/ending a session, and flip Status
-to COMPLETED when the run truly ends. Last updated: 2026-12-09T12:05Z (W6 COMPLETE — PR
-#119 merged as develop `0dba949`, #49 closed with the QA verdict; W7a–d SKIPPED per the
-plan's past-09:00-UTC rule; **run COMPLETE** — W1–W6 all merged and closed; see CURRENT
-STATE below).
+to COMPLETED when the run truly ends. Last updated: 2026-12-11T16:49Z (owner test session
+closeout — PR #122 / unit-124-video-audible-playback merged as develop `4ba8a7c` with the
+owner's audible confirmation; see the OWNER TEST SESSION section below. The COMPLETED status
+above still describes the 2026-12-06 QA-backlog sweep run.)
 Live trail:
 `docs/overnight-ledger.md` (gitignored).
 
@@ -21,7 +21,51 @@ Read this FIRST, then the active plan below, then the tail of `docs/overnight-le
 A one-line prompt like "resume where we left off" must be enough: this file + the
 `.agent/AGENTS.md` § Session start / resume protocol carry everything.
 
-## CURRENT STATE — RUN COMPLETE (W1–W6 merged; W7 skipped) — 2026-12-09
+## CURRENT STATE — owner test session closeout (2026-12-11)
+
+**PR #122 (unit-124-video-audible-playback) is MERGED as develop `4ba8a7c` (squash).** The
+owner test session on the 4181 preview found silent video playback; unit-124 routes every stage
+element through the audio graph. Gate chain: CI run `48812783387` all green (quality 1h15m16s;
+`verify:unit` credited CC-124.1 ×2 passing tests; criteria artifact captured
+`.night/ci-reports-122/`) + the owner's audible confirmation of the initial attach
+(**CC-124.2 [MANUAL] = PASS**, 2026-12-11, preview 4181 @ `fb8d5bf`; browser+version not
+recorded — confirmation via owner test session; never self-ticked). Canonical report
+`docs/overnight-reports/unit-124.md`. The source-swap silence is documented degradation (spec
+amended at `09e0bb5`: try/catch + element-clock fallback, the audio path's `decide().catch`
+doctrine) until a per-element persistent-graph unit lands. No linked issue on #122.
+
+**Filed 2026-12-11:** owner defect issues **#124–#128** (queued as fix units) and **#129**
+(`bug` + `test-reliability`): CC-110.4 `perf-1k-expand` times out deterministically on macOS
+(`blk_k501` never mounts; 6/6 attempts — full suite, solo, pure-`0830eba` develop baseline),
+passes on the Linux CI runner in 3.0 s with byte-identical relevant code. It blocks LOCAL
+`verify:unit` e2e credit only (zero-credit doctrine); CI owns the sweep per-PR.
+
+### Immediate next steps — fix units, owner priority
+
+1. **#127** timeline resize-handle inverted sign (owner priority: smallest first) —
+   `src/ui/shell/Workbench.tsx` ResizeHandle ~306–338; branch from develop per § Git.
+2. **#126** timeline ruler labels (most contained) — `src/ui/timeline/Timeline.tsx` +
+   `renderer.ts`; root cause confirmed: a `canvas.width` assignment clears the bitmap even when
+   unchanged (`.night/canvas-clear-check.mjs` empirical repro); ResizeObserver/blocks-change
+   paths reset without full invalidate.
+3. Then the rest of **#124–#128** per owner direction; #129 is a test-reliability candidate
+   (unblocks local `verify:unit` credit).
+
+### Session environment notes
+
+- Preview 4181 (`zipprev` screen) serves the fixed build (dist from the `fb8d5bf` tree —
+  content-identical to merged develop; no relaunch needed until the next `src/**` change, which
+  requires rebuild + qualification re-sign LAST with ACCEPT proven both ways).
+- `opencode.json` still DIRTY (user's — never commit; proven OUTSIDE qualification hash scope).
+- `docs/overnight-ledger.md` is GITIGNORED by design (`.gitignore:27`) — the docs-PR flow covers
+  this file + `docs/overnight-reports/**` only; unit-spec statuses are NOT flipped on merge
+  (unit-123 completed-unit precedent).
+- Cleanup done: `.night/develop-base` worktree removed; unit-124 branch deleted (local+remote);
+  working tree clean except `opencode.json`.
+- Lesson recorded: serial heavy gates only — three concurrent heavy suites at load 23 produced
+  ~30 self-inflicted flakes that masked the one genuine failure.
+
+## PRIOR CURRENT — RUN COMPLETE (W1–W6 merged; W7 skipped) — 2026-12-09 (superseded by the owner test session above)
 
 **W6 (`unit-123-user-guide-discoverability`, PR #119 → #49) is COMPLETE — MERGED** as
 develop **`0dba949`** (squash); **#49 CLOSED** with the QA-verdict close comment
