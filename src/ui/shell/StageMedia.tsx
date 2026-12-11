@@ -1,7 +1,9 @@
 // Preview stage media layer (FR-102.3/FR-102.6, design.md § Layout preview
 // stage): mounts the stage element the SyncArbitrator's element clock owns
-// (`stage-video`, `object-fit: contain`, muted+playsInline for headless
-// autoplay), the transparent canvas overlay layer (101's reserved
+// (`stage-video`, `object-fit: contain`, muted+playsInline at mount — the
+// stage audio graph unmutes the element exactly once at connect, so video
+// AND audio playback carry sound, FR-102.3), the transparent canvas overlay
+// layer (101's reserved
 // `preview-canvas-layer` host, sized by `letterboxGeometry` — object-fit
 // parity; audio projects fit the 16:9 stage hosting unit-107's visualizer
 // slot beneath), the FR-102.3 coded stage notice, and the transport bar.

@@ -302,8 +302,23 @@ export function createVisualizerRuntime(deps: VisualizerRuntimeDeps): Visualizer
     },
     onStageElement(element: HTMLMediaElement | null): void {
       const asset = currentAsset()
-      if (element === null || asset === null || asset.kind !== 'audio') {
+      if (element === null || asset === null) {
         probeToken += 1
+        return
+      }
+      if (asset.kind !== 'audio') {
+        // Video (FR-102.3): the deferred element clock stays the playhead
+        // source — the composition root attaches it — so the graph exists
+        // here ONLY to make the element audible: connectElement unmutes it
+        // exactly once (gain authority) and routes source → gain →
+        // destination. No probe, no decoded path (video decode playback is a
+        // unit-107 seed), no visualizer canvas (isAudio-gated at mount).
+        // Owner-reported defect (2026-12-10 test session): video played in
+        // silence because this gate excluded every `kind: 'video'` asset.
+        probeToken += 1
+        const stage = buildGraph()
+        stage.connectElement(element)
+        graphPathState = 'element'
         return
       }
       void decide(element).catch(() => {

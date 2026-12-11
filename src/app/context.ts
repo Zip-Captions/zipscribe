@@ -386,8 +386,13 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
       stageElement = element
       const asset = editorApp.project.getState().project?.asset ?? null
       if (element === null) router.attachActive(null)
-      else if (asset !== null && asset.kind === 'audio') visualizerRef?.onStageElement(element)
-      else router.attachActive(mediaClock)
+      else {
+        // EVERY kind routes through the visualizer runtime's stage graph:
+        // audio probes + picks the clock path; video connects the graph only
+        // (audible playback — FR-102.3) and keeps the deferred element clock.
+        visualizerRef?.onStageElement(element)
+        if (asset === null || asset.kind !== 'audio') router.attachActive(mediaClock)
+      }
     },
   })
   const visualizer = createVisualizerRuntime({
@@ -486,17 +491,16 @@ async function buildAppContext(options: AppContextOptions): Promise<AppContext> 
   resumeOnPlay = () => {
     visualizer.resumeForGesture()
   }
-  // Source swaps (open/reopen/relink) re-decide the clock path (FR-107.1).
+  // Source swaps (open/reopen/relink) re-decide the clock path (FR-107.1)
+  // and re-route the surviving element for EVERY kind (audio re-decides;
+  // video reconnects the graph after the teardown).
   let lastMediaUrl = stage.getMediaSource()
   stage.subscribe(() => {
     const url = stage.getMediaSource()
     if (url === lastMediaUrl) return
     lastMediaUrl = url
     visualizer.reset()
-    if (stageElement !== null) {
-      const asset = editorApp.project.getState().project?.asset ?? null
-      if (asset !== null && asset.kind === 'audio') visualizer.onStageElement(stageElement)
-    }
+    if (stageElement !== null) visualizer.onStageElement(stageElement)
   })
 
   // ── unit-106 slice D: persistence (FR-106.1/FR-106.7/FR-106.8) ───────────
