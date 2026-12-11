@@ -468,6 +468,14 @@ export function createTimelineRenderer(deps: {
       target.width = Math.round(widthPx * dpr)
       target.height = Math.round(heightPx * dpr)
       target.setTransform(dpr, 0, 0, dpr, 0, 0)
+      // Assigning width/height RESETS the canvas bitmap — even when the derived
+      // dimensions are unchanged (issue #126). A truth-reset is not a store→layer
+      // dirty (CC-103.4): every layer the reset cleared must repaint, or the
+      // ruler/waveform/snap/playhead stay blank until the next viewport change.
+      // `dirty` is a Set, so this is idempotent with a caller's own invalidate
+      // ('all') — the wheel/zoom/onViewport paths — and coalesces into the SAME
+      // single rAF pass (no double repaint).
+      for (const name of LAYER_ORDER) dirty.add(name)
     },
     invalidate(layer) {
       if (disposed) return
