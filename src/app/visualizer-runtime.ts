@@ -316,9 +316,23 @@ export function createVisualizerRuntime(deps: VisualizerRuntimeDeps): Visualizer
         // Owner-reported defect (2026-12-10 test session): video played in
         // silence because this gate excluded every `kind: 'video'` asset.
         probeToken += 1
-        const stage = buildGraph()
-        stage.connectElement(element)
-        graphPathState = 'element'
+        try {
+          const stage = buildGraph()
+          stage.connectElement(element)
+          graphPathState = 'element'
+        } catch {
+          // createMediaElementSource binds a media element to ONE audio
+          // context for the element's LIFETIME — disposing the graph does
+          // not unbind it, and a second bind throws InvalidStateError. A
+          // source swap (open/reopen/relink with a surviving element) tears
+          // the graph down (teardownPlayback) BEFORE re-routing, so the
+          // re-bind fails there by construction. Degrade to the element
+          // clock the router already owns (the audio path's decide().catch
+          // doctrine — CI 2026-12-11: the uncaught throw here crashed the
+          // frozen persistence suites; the video stays silent across such
+          // swaps until a per-element persistent-graph unit lands).
+          graphPathState = 'none'
+        }
         return
       }
       void decide(element).catch(() => {

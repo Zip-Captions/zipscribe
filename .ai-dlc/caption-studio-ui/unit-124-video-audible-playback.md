@@ -115,7 +115,16 @@ leg 2's FR-107.6 parity wait.
   kind). Source swaps tear down + rebuild exactly as the audio path already does.
 - **Double source node on source swap.** `connectElement` guards `elementSource === null`
   per graph instance; a swap resets the graph first (`visualizer.reset()`), matching the
-  existing audio-path re-decide semantics.
+  existing audio-path re-decide semantics. **Carried-124 amendment (CI 2026-12-11):**
+  `createMediaElementSource` binds an element to ONE context for the element's LIFETIME —
+  a disposed graph does not unbind it, and a re-bind throws `InvalidStateError`. The
+  un-catched video branch crashed the frozen persistence suites (source-swap flows with a
+  surviving video element: CC-113.1/2/3/5, CC-114.4 — RED locally, all 5). The video
+  branch now catches the bind failure and keeps the element clock (the audio path's
+  `decide().catch` doctrine): the app survives the swap; the video is SILENT across such
+  swaps (the element's audio stays routed to the dead context) until a per-element
+  persistent-graph unit lands — the initial attach (fresh boot, the owner-reported
+  defect) binds once and is audible.
 
 ## Boundaries
 
@@ -144,6 +153,10 @@ FR-107.6 probe precedent); `e2e/editor/playback-sync.spec.ts` (measurement doctr
 `build && check-bundle` (≤ 350 KB) ·
 `corepack pnpm exec playwright test e2e/editor/video-audibility.spec.ts
 e2e/audio-preview/clocks.spec.ts e2e/editor/playback-sync.spec.ts --project=chromium` green ·
+**source-swap regression legs (carried-124 amendment):** `e2e/persistence/reload-restores.spec.ts
+e2e/persistence/new-project-integrity.spec.ts e2e/persistence/interrupted-asr.spec.ts
+e2e/status/stale-chunk-self-heal.spec.ts` green (the 5 CI failures this amendment fixes — RED
+before on this branch, proven locally 2026-12-11) ·
 frozen byte-checks per § Boundaries (`audio-graph.ts`, `router-clock.ts`, clock
 implementations, `StageMedia.tsx` render contract byte-identical) ·
 `node scripts/qualification-check.ts` ACCEPT — **`src/**` changed → re-sign LAST with
