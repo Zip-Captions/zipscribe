@@ -314,8 +314,13 @@ function ResizeHandle({ region, value, onResize }: { region: 'sidebar' | 'timeli
   const onPointerMove = (event: ReactPointerEvent<HTMLElement>): void => {
     if (dragRef.current === null || !event.currentTarget.hasPointerCapture(event.pointerId)) return
     const delta = (vertical ? event.clientX : event.clientY) - dragRef.current.origin
+    // Region-signed delta (issue #127): the sidebar handle sits at the RIGHT
+    // edge — +ΔclientX grows it and the handle follows the cursor. The timeline
+    // handle sits ABOVE the panel with a fixed bottom edge — dragging DOWN
+    // (+ΔclientY) must SHRINK it so the boundary follows the cursor; the row
+    // region's delta is therefore negated.
     // Clamp/persist policy lives in the settings slice (MIN_*_PX, US-2.0.1).
-    onResize(dragRef.current.size + delta)
+    onResize(dragRef.current.size + (vertical ? delta : -delta))
   }
   const onPointerUp = (event: ReactPointerEvent<HTMLElement>): void => {
     dragRef.current = null
