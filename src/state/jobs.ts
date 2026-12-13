@@ -992,11 +992,21 @@ export function createJobsStore(deps: {
         return
       }
       case 'model:ready':
+        // #134 (option 2): the gate-owner load COMPLETED — the armed
+        // confirmation's question ("this model is not cached — download?") is
+        // ANSWERED for this model. Owner repro 2026-12-13: with a serving
+        // same-origin mirror the dialog stayed on screen for the whole run
+        // because nothing but start/cancel ever cleared it. Clear on ready
+        // only (a `model:error` retry is still owed the confirm), and only
+        // for the ARMED model — a foreign load completing answers nothing.
+        store.setState((state) => {
+          if (state.pendingConfirmDownload?.model === event.model) state.pendingConfirmDownload = null
+        })
         // Review r1 (finding 3): the gate-owner load for this model COMPLETED
         // (the worker already moved the bytes on develop's streaming profile)
         // — a warm deferred at dispatch materializes the verified cache now
-        // ("used once → offline-ready"). State unchanged; model:* events
-        // otherwise stay owned by the popover/intake slices (default case).
+        // ("used once → offline-ready"). model:* events otherwise stay owned
+        // by the popover/intake slices (default case).
         releaseDeferredWarm(event.model)
         if (store.getState().running !== null && phaseLabel !== 'completed' && phaseLabel !== 'failed') {
           // unit-114 (FR-114.1): bytes landed, warm-up done — the first
